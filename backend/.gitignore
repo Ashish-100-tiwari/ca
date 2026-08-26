@@ -1,0 +1,20 @@
+node_modules/
+
+# Live secrets: database passwords, the internal API token, and CA_MASTER_KEY, which is
+# the one thing in this repository that has no recovery path if it leaks or is lost.
+.env
+.env.*
+!.env.example
+
+# Contain every client's name, email, invoices and correspondence.
+backups/
+*.dump
+*.dump.sha256
+roles-*.sql
+
+# The Sheet exports an import is run from — same data, same sensitivity.
+*.csv
+sheet_export/
+
+*.log
+.DS_Store

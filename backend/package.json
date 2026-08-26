@@ -1,0 +1,41 @@
+{
+  "name": "ca-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Phase 1 backend foundation: Postgres, tenancy, credential vault, internal API",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "migrate": "node --env-file-if-exists=.env src/db/migrate.ts",
+    "serve": "node --env-file-if-exists=.env src/api/server.ts",
+    "import": "node --env-file-if-exists=.env src/importer/cli.ts",
+    "email": "node --env-file-if-exists=.env src/email/cli.ts",
+    "schedule": "node --env-file-if-exists=.env src/schedule/cli.ts",
+    "draft": "node --env-file-if-exists=.env src/ai/cli.ts",
+    "keygen": "node src/vault/keygen.ts",
+    "test": "node --test 'test/unit/**/*.test.ts'",
+    "test:db": "node --env-file-if-exists=.env --test 'test/integration/**/*.test.ts'",
+    "check:drift": "node --env-file-if-exists=.env scripts/check-schema-drift.ts"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.2",
+    "fastify": "^5.6.1",
+    "imapflow": "^1.7.6",
+    "mailparser": "^3.9.16",
+    "nodemailer": "^9.0.5",
+    "pg": "^8.16.3",
+    "zod": "^4.1.11"
+  },
+  "devDependencies": {
+    "@types/mailparser": "^3.4.6",
+    "@types/node": "^24.5.2",
+    "@types/nodemailer": "^8.0.1",
+    "@types/pg": "^8.15.5",
+    "@types/smtp-server": "^3.5.13",
+    "smtp-server": "^3.19.3",
+    "typescript": "^5.9.2"
+  }
+}

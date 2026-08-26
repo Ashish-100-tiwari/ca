@@ -1,0 +1,5354 @@
+{
+  "name": "CA Firm Automation Suite - Email Edition (Phase 0)",
+  "nodes": [
+    {
+      "id": "daf2ba19-c527-4584-82d0-fa0b4adc3b53",
+      "name": "Groq Chat Model (Shared)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -620,
+        1750
+      ],
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "llama-3.3-70b-versatile"
+        },
+        "options": {
+          "baseURL": "https://api.groq.com/openai/v1",
+          "temperature": 0.4
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "GROQ_CRED_ID",
+          "name": "Groq API Key (OpenAI Compatible)"
+        }
+      }
+    },
+    {
+      "id": "89934c5b-c96f-47d7-b1fd-7f741ba7bacc",
+      "name": "Error Trigger (Workflow-level catch-all)",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        -620,
+        4000
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "3858d98a-c24d-4e4b-82a8-802e017e9e4e",
+      "name": "Build Error Log Entry",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -380,
+        4000
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst items = $input.all();\nconst out = [];\nfor (const it of items) {\n  const j = it.json;\n  const isErrorTrigger = !!(j.execution && j.workflow);\n  let workflowName, nodeName, message;\n  if (isErrorTrigger) {\n    workflowName = j.workflow ? j.workflow.name : 'CA Firm Automation';\n    nodeName = j.execution && j.execution.lastNodeExecuted ? j.execution.lastNodeExecuted : 'unknown';\n    message = j.execution && j.execution.error ? j.execution.error.message : 'Unknown error (workflow-level trigger)';\n  } else {\n    workflowName = 'CA Firm Automation';\n    nodeName = j.node_name_hint || $input.first().json.__nodeHint || 'branch node';\n    message = (j.error && j.error.message) ? j.error.message :\n               (j.message ? j.message : JSON.stringify(j).slice(0, 500));\n  }\n  out.push({\n    json: {\n      error_id: 'ERR-' + Date.now() + '-' + Math.floor(Math.random()*1000),\n      workflow_name: workflowName,\n      node_name: nodeName,\n      error_message: String(message).slice(0, 900),\n      timestamp: new Date().toISOString()\n    }\n  });\n}\nreturn out;\n"
+      }
+    },
+    {
+      "id": "ab8f8605-9da4-4e0c-becc-85f64e6d7197",
+      "name": "Log Error to Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -140,
+        4000
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID_CA_FIRM_DB"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Error_Log",
+          "cachedResultName": "Error_Log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "error_id": "={{ $json.error_id }}",
+            "workflow_name": "={{ $json.workflow_name }}",
+            "node_name": "={{ $json.node_name }}",
+            "error_message": "={{ $json.error_message }}",
+            "timestamp": "={{ $json.timestamp }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "error_id",
+              "displayName": "error_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "workflow_name",
+              "displayName": "workflow_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "node_name",
+              "displayName": "node_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error_message",
+              "displayName": "error_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - CA Firm"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "79cb481e-b4b1-4f15-aa77-d0061aaa8dd4",
+      "name": "Notify Partner - Workflow Error",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        100,
+        4000
+      ],
+      "parameters": {
+        "fromEmail": "\"YOUR_CA_FIRM_NAME_PLACEHOLDER\" <FIRM_EMAIL_PLACEHOLDER>",
+        "toEmail": "PARTNER_EMAIL_PLACEHOLDER",
+        "subject": "=Automation error: {{ $json.node_name }}",
+        "emailFormat": "text",
+        "text": "={{ 'An automated step failed.\\n\\nWorkflow: ' + $json.workflow_name + '\\nNode: ' + $json.node_name + '\\nError: ' + $json.error_message + '\\nTime: ' + $json.timestamp + '\\n\\nLogged to the Error_Log tab.' }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "SMTP_CRED_ID",
+          "name": "Firm Gmail SMTP"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "9470dff9-bee5-470f-be1d-6b43a10159cd",
+      "name": "Website Lead Form Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -2200,
+        1050
+      ],
+      "parameters": {
+        "httpMethod": [
+          "POST"
+        ],
+        "path": "website-lead",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "37f95c4e-1fa1-42e2-9c63-f234d0dc57f2",
+      "name": "Validate & Parse Lead Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1980,
+        1050
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst b = $json.body || {};\nconst name = (b.name || '').toString().trim();\nconst phone = (b.phone || '').toString().trim();\nconst email = (b.email || '').toString().trim();\nconst message = (b.message || b.requirement || '').toString().trim();\nconst valid = !!(name && (phone || email));\nreturn [{\n  json: {\n    valid,\n    name: name || 'Website Visitor',\n    phone,\n    email,\n    message: message || 'No message provided.',\n    source: b.source || 'Website'\n  }\n}];\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "a9dc8152-9cbf-4657-a28a-d3da1419f279",
+      "name": "Valid Payload?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1760,
+        1050
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.valid ? 'true' : 'false' }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "cd0d545a-f046-432a-be78-7e0ecd9b3770",
+      "name": "Respond - 400 Invalid Lead",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -1540,
+        1170
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseCode": 400,
+        "responseBody": "={{ JSON.stringify({ error: \"bad_request\", message: \"name and (phone or email) required\" }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "6f88e32f-79c4-4a70-934d-510a2ee7caf6",
+      "name": "Respond - 200 Lead Received",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -1540,
+        930
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseCode": 200,
+        "responseBody": "={{ JSON.stringify({ status: \"received\" }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "16d0cf9f-32e8-4360-afb0-ec6e527e1d6a",
+      "name": "Respond - 500 Processing Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -1760,
+        1310
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseCode": 500,
+        "responseBody": "={{ JSON.stringify({ error: \"internal_error\", message: \"could not process submission, team notified\" }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "5c410a76-2d37-4918-b638-d9fc85bcc08a",
+      "name": "Create Lead from Website",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -1320,
+        930
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID_CA_FIRM_DB"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads",
+          "cachedResultName": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead_id": "={{ 'LEAD-WEB-' + Date.now() }}",
+            "name": "={{ $json.name }}",
+            "phone": "={{ $json.phone }}",
+            "email": "={{ $json.email }}",
+            "source": "={{ $json.source }}",
+            "status": "New",
+            "followup_date": "={{ $now.plus({days:2}).toFormat('yyyy-MM-dd') }}",
+            "followup_attempts": 0,
+            "created_at": "={{ $now.toISO() }}",
+            "notes": "={{ $json.message }}"
+          },
+          "matchingColumns": [
+            "lead_id"
+          ],
+          "schema": [
+            {
+              "id": "lead_id",
+              "displayName": "lead_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "requirement",
+              "displayName": "requirement",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "business_type",
+              "displayName": "business_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "urgency",
+              "displayName": "urgency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "qualification_score",
+              "displayName": "qualification_score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "followup_date",
+              "displayName": "followup_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "followup_attempts",
+              "displayName": "followup_attempts",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - CA Firm"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "2cc336b7-37e6-4c0f-91fa-6c3a9d9d1eb4",
+      "name": "Draft Website Lead Opening Message",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.6,
+      "position": [
+        -1100,
+        930
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are the intake assistant for YOUR_CA_FIRM_NAME_PLACEHOLDER, a Chartered Accountancy firm in India. A visitor just submitted this enquiry on the website. Write a warm, short (3-4 lines) opening reply that: thanks them, restates you understood their need in one line, and asks ONE clarifying question to move the conversation forward. Do not quote any price. Hindi-English mix is fine if their message was in Hinglish.\n\nVisitor name: {{ $('Create Lead from Website').first().json.name }}\nVisitor message: {{ $('Create Lead from Website').first().json.notes }}",
+        "hasOutputParser": false
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "d796f752-26cd-45ec-b8bb-bf528ef922b6",
+      "name": "Classify Website Lead",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.6,
+      "position": [
+        -880,
+        930
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Classify this CA-firm website enquiry. Output STRICT JSON only, exactly this shape, no markdown:\n{{ \"requirement\": \"<short string e.g. GST Registration / ITR Filing / Company Incorporation / Tax Audit / Bookkeeping / ROC Compliance / Other / Unclear>\", \"urgency\": \"<High/Medium/Low/Unclear>\" }}\n\nMessage: {{ $('Create Lead from Website').first().json.notes }}",
+        "hasOutputParser": false
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "3cd14ae0-9f07-491b-9f04-503b3910f1e6",
+      "name": "Parse Website Lead Classification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -660,
+        930
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nlet raw = ($json.text || $json.response?.text || $json.output || '').toString();\nraw = raw.replace(/```json/gi, '').replace(/```/g, '').trim();\nlet parsed = {};\ntry {\n  const match = raw.match(/\\{[\\s\\S]*\\}/);\n  parsed = JSON.parse(match ? match[0] : raw);\n} catch (e) {\n  parsed = { requirement: 'Unclear', urgency: 'Unclear' };\n}\nconst lead = $('Create Lead from Website').first().json;\nreturn [{\n  json: {\n    lead_id: lead.lead_id,\n    phone: lead.phone,\n    email: lead.email,\n    name: lead.name,\n    requirement: parsed.requirement || 'Unclear',\n    urgency: parsed.urgency || 'Unclear',\n    opening_message: $('Draft Website Lead Opening Message').first().json.text\n      || $('Draft Website Lead Opening Message').first().json.response?.text\n      || $('Draft Website Lead Opening Message').first().json.output || ''\n  }\n}];\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "371679f3-07da-41a6-85ab-358af6d99f53",
+      "name": "Update Website Lead Classification",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -440,
+        930
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID_CA_FIRM_DB"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads",
+          "cachedResultName": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead_id": "={{ $json.lead_id }}",
+            "phone": "={{ $json.phone }}",
+            "requirement": "={{ $json.requirement }}",
+            "urgency": "={{ $json.urgency }}",
+            "status": "Qualifying"
+          },
+          "matchingColumns": [
+            "lead_id"
+          ],
+          "schema": [
+            {
+              "id": "lead_id",
+              "displayName": "lead_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "requirement",
+              "displayName": "requirement",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "business_type",
+              "displayName": "business_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "urgency",
+              "displayName": "urgency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "qualification_score",
+              "displayName": "qualification_score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "followup_date",
+              "displayName": "followup_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "followup_attempts",
+              "displayName": "followup_attempts",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - CA Firm"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "952f9dd1-7e42-425b-ab43-8ec60e87e134",
+      "name": "Has Email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -220,
+        1030
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.email ? 'true' : 'false' }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f8e06510-57ad-412e-9b29-bf81cebc2315",
+      "name": "Send Email - Website Lead",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        1030
+      ],
+      "parameters": {
+        "fromEmail": "\"YOUR_CA_FIRM_NAME_PLACEHOLDER\" <FIRM_EMAIL_PLACEHOLDER>",
+        "toEmail": "={{ $json.email }}",
+        "subject": "=Thanks for reaching out to YOUR_CA_FIRM_NAME_PLACEHOLDER",
+        "emailFormat": "text",
+        "text": "={{ $json.opening_message }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "SMTP_CRED_ID",
+          "name": "Firm Gmail SMTP"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 4000
+    },
+    {
+      "id": "314af553-cf03-48c4-a37c-07e407e8c5bb",
+      "name": "Is Urgent Website Lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        930
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.urgency === 'High' ? 'true' : 'false' }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "24067261-533a-4041-9b42-773384b7a16c",
+      "name": "Notify Partner - Urgent Website Lead",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        440,
+        930
+      ],
+      "parameters": {
+        "fromEmail": "\"YOUR_CA_FIRM_NAME_PLACEHOLDER\" <FIRM_EMAIL_PLACEHOLDER>",
+        "toEmail": "PARTNER_EMAIL_PLACEHOLDER",
+        "subject": "=Urgent website lead: {{ $json.name }}",
+        "emailFormat": "text",
+        "text": "={{ 'An urgent enquiry came in from the website.\\n\\nName: ' + $json.name + '\\nPhone: ' + $json.phone + '\\nEmail: ' + $json.email + '\\nRequirement: ' + $json.requirement + '\\n\\nAn opening reply has already been emailed.' }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "SMTP_CRED_ID",
+          "name": "Firm Gmail SMTP"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "77a53330-b094-419c-86f7-86fe05e3ab78",
+      "name": "Note-e1165555",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -2200,
+        550
+      ],
+      "parameters": {
+        "content": "## BRANCH 2 — Website Lead Form\nUse Case 4: enquiry -> AI opening question + classification -> email reply + partner alert.\n\nExpects POST JSON body: { name, phone, email, message, source }\nOnly the email address is used for the reply; phone is stored for the partner to call.\n\nSETUP: point your website contact/enquiry form to this webhook URL.",
+        "height": 240,
+        "width": 700,
+        "color": 5
+      }
+    },
+    {
+      "id": "41bccc0e-af52-4c0b-bf9c-bdb90031af6c",
+      "name": "Inbound Email Trigger (IMAP)",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2,
+      "position": [
+        -2200,
+        1500
+      ],
+      "parameters": {
+        "mailbox": "INBOX",
+        "postProcessAction": "read",
+        "format": "simple",
+        "options": {}
+      },
+      "credentials": {
+        "imap": {
+          "id": "IMAP_CRED_ID",
+          "name": "Firm Gmail IMAP"
+        }
+      }
+    },
+    {
+      "id": "f00569f1-00e5-410e-b4c2-b44325d7ed19",
+      "name": "Parse Email Sender & Body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1980,
+        1500
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// IMAP output shape varies by n8n version and by 'format' setting, so read\n// defensively. Also guards against auto-reply loops: this branch sends a reply,\n// so it must never answer a bot, a mailing list, or our own outgoing mail.\nconst j = $json;\n\nfunction headerLookup(name) {\n  const want = name.toLowerCase();\n  const h = j.headers;\n  if (Array.isArray(h)) {\n    const hit = h.find(x => String(x.name || '').toLowerCase() === want);\n    return hit ? String(hit.value || '') : '';\n  }\n  if (h && typeof h === 'object') {\n    for (const k of Object.keys(h)) {\n      if (k.toLowerCase() === want) {\n        const v = h[k];\n        return typeof v === 'string' ? v : String(v && v.value ? v.value : '');\n      }\n    }\n  }\n  return '';\n}\n\n// 'from' may be a string, or { text, value: [{ address }] }\nlet fromRaw = '';\nif (typeof j.from === 'string') fromRaw = j.from;\nelse if (j.from && typeof j.from === 'object') {\n  fromRaw = (j.from.value && j.from.value[0] && j.from.value[0].address) || j.from.text || '';\n}\nif (!fromRaw) fromRaw = headerLookup('from');\n\nconst match = String(fromRaw).match(/[\\w.+-]+@[\\w-]+\\.[\\w.-]+/);\nconst senderEmail = (match ? match[0] : String(fromRaw)).toLowerCase().trim();\n\nconst subject = j.subject || headerLookup('subject') || '';\nconst bodyText = j.text || j.textPlain || j.body || j.snippet || '';\nconst messageId = j.messageId || headerLookup('message-id') || j.id || '';\n\n// --- loop and noise guards: returning [] stops this branch silently\nconst FIRM_EMAIL = 'FIRM_EMAIL_PLACEHOLDER'.toLowerCase();\nconst isSelf = senderEmail === FIRM_EMAIL;\nconst isAutomated =\n  !!headerLookup('auto-submitted').replace(/no/i, '') ||\n  !!headerLookup('list-id') ||\n  !!headerLookup('list-unsubscribe') ||\n  /^(bulk|list|junk|auto_reply)$/i.test(headerLookup('precedence').trim()) ||\n  /(no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounce)/i.test(senderEmail);\nconst looksLikeAutoReply =\n  /^(auto(matic)?[- ]?reply|out of office|automatic reply|undeliverable)/i.test(subject.trim());\n\nif (!senderEmail || isSelf || isAutomated || looksLikeAutoReply) {\n  return [];\n}\n\nreturn [{\n  json: {\n    sender_email: senderEmail,\n    subject: subject,\n    body_text: bodyText,\n    thread_id: messageId,\n  }\n}];\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "f8e10861-9fc4-42e3-8cff-1a4a36291955",
+      "name": "Get All Clients (Email)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -1760,
+        1500
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID_CA_FIRM_DB"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Clients",
+          "cachedResultName": "Clients"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - CA Firm"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "59d94288-bfd1-456b-b271-a143fbc4d080",
+      "name": "Match Client by Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1540,
+        1500
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst incoming = $('Parse Email Sender & Body').first().json;\nconst senderEmail = String(incoming.sender_email || '').toLowerCase().trim();\nconst rows = $input.all();\nlet matched = null;\nfor (const r of rows) {\n  if (String(r.json.email || '').toLowerCase().trim() === senderEmail && senderEmail) {\n    matched = r.json;\n    break;\n  }\n}\nreturn [{\n  json: {\n    ...incoming,\n    client_found: !!matched,\n    client_id: matched ? matched.client_id : '',\n    client_name: matched ? matched.name : (senderEmail.split('@')[0] || 'there')\n  }\n}];\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "1a266c66-3178-482a-bfa4-674994366fd6",
+      "name": "Is Known Client? (Email)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1320,
+        1500
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.client_found ? 'true' : 'false' }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a78f5746-784f-4ef9-a580-e692505393e5",
+      "name": "Get Compliance (Email Context)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -1100,
+        1360
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID_CA_FIRM_DB"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Compliance_Calendar",
+          "cachedResultName": "Compliance_Calendar"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - CA Firm"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "5a0c5500-f177-4e94-8a92-928371fa7c97",
+      "name": "Get Documents (Email Context)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -880,
+        1360
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID_CA_FIRM_DB"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Documents_Tracker",
+          "cachedResultName": "Documents_Tracker"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - CA Firm"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "ea812dac-373d-49e4-b1e4-c81c4afffa28",
+      "name": "Build Client Context Summary (Email)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -660,
+        1360
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst client = $('Match Client by Email').first().json;\nconst complianceRows = $('Get Compliance (Email Context)').all().map(r => r.json)\n  .filter(r => r.client_id === client.client_id);\nconst docRows = $('Get Documents (Email Context)').all().map(r => r.json)\n  .filter(r => r.client_id === client.client_id);\n\nconst complianceLines = complianceRows.length\n  ? complianceRows.map(r => `- ${r.compliance_type}: due ${r.due_date}, status ${r.status}`).join('\\n')\n  : '- No compliance records on file.';\nconst docLines = docRows.length\n  ? docRows.map(r => `- ${r.document_name} (${r.compliance_type}): ${r.status}`).join('\\n')\n  : '- No documents currently requested.';\n\nconst systemContext = `You are the AI support assistant (email channel) for a Chartered Accountancy firm in India. Today's date is ${$now.toFormat('dd LLL yyyy')}.\nClient: ${client.client_name}.\nCompliance calendar:\n${complianceLines}\nDocument status:\n${docLines}\nRules: answer GST/ITR/TDS/ROC/tax questions clearly and professionally (professional written email tone, never chat-casual). Use only the data above for this client's specifics — never invent a due date or status. For anything uncertain or requiring judgment, say a CA from the team will follow up personally. Sign off as \"YOUR_CA_FIRM_NAME_PLACEHOLDER Team\".`;\n\nreturn [{\n  json: {\n    system_context: systemContext,\n    user_message: client.subject + '\\n\\n' + client.body_text,\n    sender_email: client.sender_email,\n    client_id: client.client_id,\n    client_name: client.client_name,\n    subject: client.subject\n  }\n}];\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "d2679f73-5b65-4cbe-8fa1-beaf24e56ccb",
+      "name": "Support Memory (Email)",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        -440,
+        1220
+      ],
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "=email-support-{{ $json.sender_email }}",
+        "contextWindowLength": 12
+      }
+    },
+    {
+      "id": "3e538c1b-a4ac-4003-96bf-2c7878480f28",
+      "name": "Email Support Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.1,
+      "position": [
+        -440,
+        1360
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.user_message }}",
+        "hasOutputParser": false,
+        "options": {
+          "systemMessage": "={{ $json.system_context }}",
+          "maxIterations": 10
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "21c460e5-5c99-41ab-9c28-b27eb32d5bf9",
+      "name": "Reply to Client Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        -220,
+        1360
+      ],
+      "parameters": {
+        "fromEmail": "\"YOUR_CA_FIRM_NAME_PLACEHOLDER\" <FIRM_EMAIL_PLACEHOLDER>",
+        "toEmail": "={{ $('Build Client Context Summary (Email)').first().json.sender_email }}",
+        "subject": "={{ 'Re: ' + $('Build Client Context Summary (Email)').first().json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.output }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "SMTP_CRED_ID",
+          "name": "Firm Gmail SMTP"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 4000
+    },
+    {
+      "id": "3aa25d76-d602-46d1-8d84-ae78171b2c3d",
+      "name": "Log Email Query",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        0,
+        1360
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID_CA_FIRM_DB"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Query_Log",
+          "cachedResultName": "Query_Log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "log_id": "={{ 'LOG-' + Date.now() }}",
+            "client_id": "={{ $('Build Client Context Summary (Email)').first().json.client_id }}",
+            "email": "={{ $('Build Client Context Summary (Email)').first().json.sender_email }}",
+            "channel": "email",
+            "query_text": "={{ $('Build Client Context Summary (Email)').first().json.user_message }}",
+            "ai_response": "={{ $json.output }}",
+            "timestamp": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "log_id",
+              "displayName": "log_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "client_id",
+              "displayName": "client_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "channel",
+              "displayName": "channel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "query_text",
+              "displayName": "query_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_response",
+              "displayName": "ai_response",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - CA Firm"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "8d83eb1d-d34c-4e69-b4ce-ad9713513240",
+      "name": "Create Lead from Email",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -1100,
+        1620
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID_CA_FIRM_DB"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads",
+          "cachedResultName": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead_id": "={{ 'LEAD-EMAIL-' + Date.now() }}",
+            "name": "={{ $json.client_name }}",
+            "email": "={{ $json.sender_email }}",
+            "source": "Email",
+            "status": "New",
+            "followup_date": "={{ $now.plus({days:2}).toFormat('yyyy-MM-dd') }}",
+            "followup_attempts": 0,
+            "created_at": "={{ $now.toISO() }}",
+            "notes": "={{ $json.subject + ': ' + $json.body_text }}"
+          },
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": [
+            {
+              "id": "lead_id",
+              "displayName": "lead_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "requirement",
+              "displayName": "requirement",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "business_type",
+              "displayName": "business_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "urgency",
+              "displayName": "urgency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "qualification_score",
+              "displayName": "qualification_score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "followup_date",
+              "displayName": "followup_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "followup_attempts",
+              "displayName": "followup_attempts",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - CA Firm"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "2eea922d-4900-43c1-87cc-474284836bfb",
+      "name": "Draft Email Lead Response",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.6,
+      "position": [
+        -880,
+        1620
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are the intake assistant for YOUR_CA_FIRM_NAME_PLACEHOLDER, a Chartered Accountancy firm in India, replying to a new email enquiry from someone who is not yet a client. Write a short, professional email (4-6 lines) that: thanks them, restates their need in one line, asks ONE clarifying question, and says a CA from the team will follow up shortly. Do not quote pricing.\n\nSubject: {{ $('Create Lead from Email').first().json.notes }}",
+        "hasOutputParser": false
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "4ae25a9b-7d3e-4d28-95cb-092f06df0036",
+      "name": "Reply to New Email Lead",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        -660,
+        1620
+      ],
+      "parameters": {
+        "fromEmail": "\"YOUR_CA_FIRM_NAME_PLACEHOLDER\" <FIRM_EMAIL_PLACEHOLDER>",
+        "toEmail": "={{ $('Create Lead from Email').first().json.email }}",
+        "subject": "={{ 'Re: ' + $('Match Client by Email').first().json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text || $json.response?.text || $json.output }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "SMTP_CRED_ID",
+          "name": "Firm Gmail SMTP"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 4000
+    },
+    {
+      "id": "11a15cf8-1b45-4fb3-b7b0-08fbebdc4ffe",
+      "name": "Note-e0609530",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -2200,
+        1000
+      ],
+      "parameters": {
+        "content": "## BRANCH 3 — Inbound Email (Support + Leads)\nUse Case 1 (support) + Use Case 4 (email leads). This is the only inbound channel.\n\nPolls the firm's mailbox over IMAP. Known-client senders get the AI Support Agent,\ngrounded in that client's live compliance and document rows. Unknown senders are\nlogged as a new Lead and get an AI-drafted opening reply.\n\nThe parser drops auto-replies, mailing lists, no-reply senders and our own mail,\nso the workflow cannot get into a reply loop with another automated system.\n\nSETUP: connect the 'Firm Gmail IMAP' credential. Add a Gmail filter so internal\nteam mail skips the inbox, or this will answer your own staff.",
+        "height": 260,
+        "width": 700,
+        "color": 6
+      }
+    },
+    {
+      "id": "e7806e60-39d2-4d81-b980-0cd385058c22",
+      "name": "Request Documents Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -2200,
+        1950
+      ],
+      "parameters": {
+        "httpMethod": [
+          "POST"
+        ],
+        "path": "request-documents",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "986d386c-b6ce-4814-b997-b26fca245dc6",
+      "name": "Validate Document Request Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1980,
+        1950
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst b = $json.body || {};\nconst clientId = (b.client_id || '').toString().trim();\nconst complianceType = (b.compliance_type || 'General').toString().trim();\nconst documents = Array.isArray(b.documents) ? b.documents.filter(d => d && String(d).trim()) : [];\nconst valid = !!(clientId && documents.length);\nreturn [{ json: { valid, client_id: clientId, compliance_type: complianceType, documents } }];\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "1e53730a-7195-4f8b-8192-d2d6eacb40e4",
+      "name": "Valid Document Request?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1760,
+        1950
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.valid ? 'true' : 'false' }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "5a65e612-6d60-4461-8e9b-f3eb97cf161c",
+      "name": "Respond - 400 Bad Doc Request",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -1540,
+        2070
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseCode": 400,
+        "responseBody": "={{ JSON.stringify({ error: \"bad_request\", message: \"client_id and non-empty documents[] required\" }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "fd262c69-a55b-4907-803f-7fe6daf4441a",
+      "name": "Respond - 200 Doc Request Received",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -1540,
+        1830
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseCode": 200,
+        "responseBody": "={{ JSON.stringify({ status: \"received\" }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "06925eeb-b703-4c79-ae0f-ef4a7e55c0b2",
+      "name": "Respond - 500 Doc Request Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -1760,
+        2210
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseCode": 500,
+        "responseBody": "={{ JSON.stringify({ error: \"internal_error\", message: \"could not process request, team notified\" }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "3e260d31-3dbe-4aef-a84b-3518f832ff44",
+      "name": "Get All Clients (Doc Request)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -1320,
+        1830
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID_CA_FIRM_DB"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Clients",
+          "cachedResultName": "Clients"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - CA Firm"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "cd5a1ce3-d68b-4a95-b0a0-c907e49ac615",
+      "name": "Find Client for Document Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1100,
+        1830
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst req = $('Validate Document Request Payload').first().json;\nconst rows = $input.all().map(r => r.json);\nconst client = rows.find(r => r.client_id === req.client_id) || {};\nreturn [{\n  json: {\n    client_id: req.client_id,\n    compliance_type: req.compliance_type,\n    documents: req.documents,\n    client_name: client.name || 'Client',\n    phone: client.phone || '',\n    email: client.email || ''\n  }\n}];\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "1c396717-fe00-46bc-9e43-7e1d69ba1e1e",
+      "name": "Build Document Rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -880,
+        1730
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst j = $json;\nconst out = [];\nj.documents.forEach((docName, idx) => {\n  out.push({\n    json: {\n      doc_id: 'DOC-' + Date.now() + '-' + idx,\n      client_id: j.client_id,\n      client_name: j.client_name,\n      phone: j.phone,\n      email: j.email,\n      compliance_type: j.compliance_type,\n      document_name: String(docName).trim(),\n      requested_date: $now.toISO(),\n      status: 'Pending',\n      followup_count: 0\n    }\n  });\n});\nreturn out;\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "9a85a40c-2666-4ab2-b733-d7fdd6e20eb5",
+      "name": "Append Document Requests",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -660,
+        1730
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID_CA_FIRM_DB"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Documents_Tracker",
+          "cachedResultName": "Documents_Tracker"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "doc_id": "={{ $json.doc_id }}",
+            "client_id": "={{ $json.client_id }}",
+            "client_name": "={{ $json.client_name }}",
+            "phone": "={{ $json.phone }}",
+            "email": "={{ $json.email }}",
+            "compliance_type": "={{ $json.compliance_type }}",
+            "document_name": "={{ $json.document_name }}",
+            "requested_date": "={{ $json.requested_date }}",
+            "status": "={{ $json.status }}",
+            "followup_count": "={{ $json.followup_count }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "doc_id",
+              "displayName": "doc_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "client_id",
+              "displayName": "client_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "client_name",
+              "displayName": "client_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "compliance_type",
+              "displayName": "compliance_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "document_name",
+              "displayName": "document_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "requested_date",
+              "displayName": "requested_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "received_date",
+              "displayName": "received_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "followup_count",
+              "displayName": "followup_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "last_followup_date",
+              "displayName": "last_followup_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - CA Firm"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "c1cdddcb-2032-4257-8e42-bf7a710b603f",
+      "name": "Build Document Request Message Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -880,
+        1970
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst j = $('Find Client for Document Request').first().json;\nconst docList = j.documents.map((d, i) => `${i + 1}. ${d}`).join('\\n');\nreturn [{\n  json: {\n    client_name: j.client_name,\n    phone: j.phone,\n    email: j.email,\n    compliance_type: j.compliance_type,\n    doc_list: docList\n  }\n}];\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "eb8da6e3-8b76-4512-ac50-de3f68385ace",
+      "name": "Draft Document Request Message",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.6,
+      "position": [
+        -660,
+        1970
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are writing on behalf of YOUR_CA_FIRM_NAME_PLACEHOLDER, a Chartered Accountancy firm in India, to a client, asking them to submit documents needed for their {{ $json.compliance_type }} work. Write a short, polite, clear message (email, 4-6 lines) that lists the required documents and asks them to share it at the earliest so filing isn't delayed. Include this exact document list formatted as-is:\n{{ $json.doc_list }}\n\nClient name: {{ $json.client_name }}",
+        "hasOutputParser": false
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "23fda7bc-e4c0-42de-a39c-d4473ed6ad04",
+      "name": "Extract Draft Text (Doc Request)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -440,
+        1970
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst j = $json;\nconst text = j.text || j.response?.text || j.output || '';\nreturn [{ json: { ...$('Build Document Request Message Data').first().json, message: text } }];\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "c9e15d72-8acf-4793-b293-920f720543c2",
+      "name": "Send Email - Document Request",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        -220,
+        2030
+      ],
+      "parameters": {
+        "fromEmail": "\"YOUR_CA_FIRM_NAME_PLACEHOLDER\" <FIRM_EMAIL_PLACEHOLDER>",
+        "toEmail": "={{ $json.email }}",
+        "subject": "=Documents needed — {{ $json.compliance_type }}",
+        "emailFormat": "text",
+        "text": "={{ $json.message }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "SMTP_CRED_ID",
+          "name": "Firm Gmail SMTP"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 4000
+    },
+    {
+      "id": "33855592-547c-4ec0-8728-c2e552640d25",
+      "name": "Note-f5995a92",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -2200,
+        1450
+      ],
+      "parameters": {
+        "content": "## BRANCH 4 — Request Documents (Partner-initiated)\nUse Case 2a: partner/system POSTs { client_id, compliance_type, documents:[...] }\n-> creates Pending rows in Documents_Tracker + emails an AI-drafted request.\n\nCall this from a Notion/Airtable button, another workflow, or curl/Postman\nwhenever a new compliance task starts and documents are needed.",
+        "height": 240,
+        "width": 700,
+        "color": 7
+      }
+    },
+    {
+      "id": "cfade311-0de9-4c92-a4d4-710b4cd4b09e",
+      "name": "Payment Confirmation Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -2200,
+        2350
+      ],
+      "parameters": {
+        "httpMethod": [
+          "POST"
+        ],
+        "path": "payment-confirmation",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "4e056637-27e1-45b9-8c15-2aa9401790c7",
+      "name": "Validate Payment Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1980,
+        2350
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst b = $json.body || {};\nconst invoiceId = (b.invoice_id || '').toString().trim();\nconst amountPaid = b.amount_paid || b.amount || '';\nconst valid = !!invoiceId;\nreturn [{ json: { valid, invoice_id: invoiceId, amount_paid: amountPaid, payment_date: b.payment_date || new Date().toISOString() } }];\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "f37844d4-72fc-4f8f-a37b-fcf882e54c05",
+      "name": "Valid Payment Payload?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1760,
+        2350
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.valid ? 'true' : 'false' }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "94c420d9-53bf-4d52-900a-f6bc3f35ff03",
+      "name": "Respond - 400 Bad Payment Payload",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -1540,
+        2470
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseCode": 400,
+        "responseBody": "={{ JSON.stringify({ error: \"bad_request\", message: \"invoice_id required\" }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "6066aa25-4d36-4885-bfd5-f6c193731cb0",
+      "name": "Respond - 200 Payment Received",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -1540,
+        2230
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseCode": 200,
+        "responseBody": "={{ JSON.stringify({ status: \"received\" }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "f65e2f00-4204-4138-9f2f-8b3028201b6e",
+      "name": "Respond - 500 Payment Processing Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -1760,
+        2610
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseCode": 500,
+        "responseBody": "={{ JSON.stringify({ error: \"internal_error\", message: \"could not process payment update, team notified\" }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "3f2db2d9-5aa5-4b51-b732-13e37d15804f",
+      "name": "Get All Invoices (Payment)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -1320,
+        2230
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID_CA_FIRM_DB"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Invoices",
+          "cachedResultName": "Invoices"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - CA Firm"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "e598058c-5dc1-44a3-9959-e4dea16b81ad",
+      "name": "Match & Update Invoice",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1100,
+        2230
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst pay = $('Validate Payment Payload').first().json;\nconst rows = $input.all().map(r => r.json);\nconst inv = rows.find(r => r.invoice_id === pay.invoice_id);\nif (!inv) {\n  return [{ json: { found: false, invoice_id: pay.invoice_id } }];\n}\nreturn [{\n  json: {\n    found: true,\n    invoice_id: inv.invoice_id,\n    client_id: inv.client_id,\n    client_name: inv.client_name,\n    phone: inv.phone,\n    email: inv.email,\n    amount: inv.amount,\n    currency: inv.currency || 'INR',\n    due_date: inv.due_date,\n    status: 'Paid',\n    reminder_count: inv.reminder_count || 0,\n    last_reminder_date: inv.last_reminder_date || '',\n    escalated: inv.escalated || 'No',\n    payment_date: pay.payment_date\n  }\n}];\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "10490217-a962-4132-b57e-4b1c4cafeb32",
+      "name": "Invoice Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -880,
+        2230
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.found ? 'true' : 'false' }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "5f052793-e107-4948-b2cf-5e911645e1c5",
+      "name": "Mark Invoice Paid",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -660,
+        2170
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID_CA_FIRM_DB"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Invoices",
+          "cachedResultName": "Invoices"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "invoice_id": "={{ $json.invoice_id }}",
+            "client_id": "={{ $json.client_id }}",
+            "client_name": "={{ $json.client_name }}",
+            "phone": "={{ $json.phone }}",
+            "email": "={{ $json.email }}",
+            "amount": "={{ $json.amount }}",
+            "currency": "={{ $json.currency }}",
+            "due_date": "={{ $json.due_date }}",
+            "status": "Paid",
+            "reminder_count": "={{ $json.reminder_count }}",
+            "last_reminder_date": "={{ $json.last_reminder_date }}",
+            "escalated": "={{ $json.escalated }}"
+          },
+          "matchingColumns": [
+            "invoice_id"
+          ],
+          "schema": [
+            {
+              "id": "invoice_id",
+              "displayName": "invoice_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "client_id",
+              "displayName": "client_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "client_name",
+              "displayName": "client_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "amount",
+              "displayName": "amount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "currency",
+              "displayName": "currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "due_date",
+              "displayName": "due_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reminder_count",
+              "displayName": "reminder_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "last_reminder_date",
+              "displayName": "last_reminder_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "escalated",
+              "displayName": "escalated",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - CA Firm"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "d27a2e30-f504-4a0d-9ab7-f88aa4295baa",
+      "name": "Draft Payment Thank You Message",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.6,
+      "position": [
+        -440,
+        2170
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Write a short, warm thank-you message (email, 2-4 lines) from YOUR_CA_FIRM_NAME_PLACEHOLDER confirming receipt of payment for invoice {{ $json.invoice_id }}, amount {{ $json.currency }} {{ $json.amount }}. Client name: {{ $json.client_name }}. Do not add anything else.",
+        "hasOutputParser": false
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "cc2c767f-723e-4343-aead-41ab0835827f",
+      "name": "Extract Thank You Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -220,
+        2170
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst j = $json;\nconst text = j.text || j.response?.text || j.output || '';\nreturn [{ json: { ...$('Match & Update Invoice').first().json, message: text } }];\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "367c5723-282a-4469-85dd-17eefc2a5ea4",
+      "name": "Send Email - Payment Receipt",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        2230
+      ],
+      "parameters": {
+        "fromEmail": "\"YOUR_CA_FIRM_NAME_PLACEHOLDER\" <FIRM_EMAIL_PLACEHOLDER>",
+        "toEmail": "={{ $json.email }}",
+        "subject": "=Payment received — thank you!",
+        "emailFormat": "text",
+        "text": "={{ $json.message }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "SMTP_CRED_ID",
+          "name": "Firm Gmail SMTP"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 4000
+    },
+    {
+      "id": "cf2b536b-205f-42be-aab6-3a435773cc71",
+      "name": "Note-fa25445a",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -2200,
+        1850
+      ],
+      "parameters": {
+        "content": "## BRANCH 5 — Payment Confirmation\nUse Case 5 (status update half): POST { invoice_id, amount_paid, payment_date }\n-> marks the Invoices row Paid + emails a thank-you receipt.\n\nCall from your payment gateway webhook (Razorpay/PayU/etc.) or manually when a\ncash/cheque payment is recorded. Marking Paid also stops Branch 9's reminders.",
+        "height": 240,
+        "width": 700,
+        "color": 3
+      }
+    },
+    {
+      "id": "c956f2a6-30df-4981-baf4-41197498721a",
+      "name": "Daily 9AM - Compliance Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -2200,
+        2750
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "3b6b0b7f-fcbf-4a01-855c-20263e90fead",
+      "name": "Get All Compliance Calendar",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -1980,
+        2750
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID_CA_FIRM_DB"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Compliance_Calendar",
+          "cachedResultName": "Compliance_Calendar"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - CA Firm"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "15ab68cf-7195-4222-88e1-4a0019b42cab",
+      "name": "Compute Days Until Due & Filter",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1760,
+        2750
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const hasEmail = (v) => /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(String(v || '').trim());\n\nconst MS_DAY = 24 * 60 * 60 * 1000;\nconst todayStr = new Date().toISOString().slice(0, 10);\nconst today = new Date(todayStr + 'T00:00:00Z');\n\nfunction daysDiff(dateStr) {\n  if (!dateStr) return null;\n  const d = new Date(String(dateStr).slice(0, 10) + 'T00:00:00Z');\n  if (isNaN(d.getTime())) return null;\n  return Math.round((d.getTime() - today.getTime()) / MS_DAY);\n}\n\nconst out = [];\nfor (const item of $input.all()) {\n  const r = item.json;\n  if (!r.due_date || r.status === 'Filed') continue;\n  const days = daysDiff(r.due_date);\n  if (days === null) continue;\n\n  let stage = null;\n  if (days === 7) stage = 'friendly_7d';\n  else if (days === 3) stage = 'reminder_3d';\n  else if (days === 1) stage = 'urgent_1d';\n  else if (days === 0) stage = 'due_today';\n  else if (days < 0) stage = 'overdue';\n\n  if (!stage) continue;\n  if (!hasEmail(r.email)) continue;  // email-only: unreachable row\n\n  out.push({\n    json: {\n      compliance_id: r.compliance_id,\n      client_id: r.client_id,\n      client_name: r.client_name,\n      phone: r.phone,\n      email: r.email,\n      compliance_type: r.compliance_type,\n      due_date: r.due_date,\n      status: r.status,\n      reminder_count: Number(r.reminder_count || 0),\n      days_until_due: days,\n      days_overdue: days < 0 ? Math.abs(days) : 0,\n      stage\n    }\n  });\n}\nreturn out;\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "a2d0854c-15c7-42e5-9373-23a76f17b4fa",
+      "name": "Draft Compliance Reminder",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.6,
+      "position": [
+        -1540,
+        2750
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Write a short, professional email compliance reminder (3-5 lines) from YOUR_CA_FIRM_NAME_PLACEHOLDER, a Chartered Accountancy firm in India, to a client.\n\nClient: {{ $json.client_name }}\nCompliance type: {{ $json.compliance_type }}\nDue date: {{ $json.due_date }}\nStage: {{ $json.stage }} (friendly_7d = gentle heads-up, reminder_3d = clearer reminder, urgent_1d = urgent tone due tomorrow, due_today = due today act now, overdue = firm but polite, {{ $json.days_overdue }} days overdue, mention possible late fee/penalty risk)\n\nTone must match the stage exactly. Ask them to share any pending info/documents needed to file on time. Sign off simply as \"Team\".",
+        "hasOutputParser": false
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "52325186-52a0-42d7-807b-7b3fe037bcef",
+      "name": "Extract Reminder Text (Compliance)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1320,
+        2750
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst j = $json;\nconst text = j.text || j.response?.text || j.output || '';\nreturn [{ json: { ...$('Compute Days Until Due & Filter').item.json, message: text } }];\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "2fa3e6e4-df1f-425d-983b-412c1adf2938",
+      "name": "Send Email - Compliance Reminder",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        -1100,
+        2810
+      ],
+      "parameters": {
+        "fromEmail": "\"YOUR_CA_FIRM_NAME_PLACEHOLDER\" <FIRM_EMAIL_PLACEHOLDER>",
+        "toEmail": "={{ $json.email }}",
+        "subject": "={{ $json.compliance_type + ' due ' + $json.due_date + ' — reminder' }}",
+        "emailFormat": "text",
+        "text": "={{ $json.message }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "SMTP_CRED_ID",
+          "name": "Firm Gmail SMTP"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 4000
+    },
+    {
+      "id": "534a147c-80e9-4e2f-ae3f-bbcb3efcfef7",
+      "name": "Update Compliance Reminder Count",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -880,
+        2750
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID_CA_FIRM_DB"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Compliance_Calendar",
+          "cachedResultName": "Compliance_Calendar"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "compliance_id": "={{ $json.compliance_id }}",
+            "reminder_count": "={{ $json.reminder_count + 1 }}",
+            "last_reminder_date": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "compliance_id"
+          ],
+          "schema": [
+            {
+              "id": "compliance_id",
+              "displayName": "compliance_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "client_id",
+              "displayName": "client_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "client_name",
+              "displayName": "client_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "compliance_type",
+              "displayName": "compliance_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "due_date",
+              "displayName": "due_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reminder_count",
+              "displayName": "reminder_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "last_reminder_date",
+              "displayName": "last_reminder_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - CA Firm"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "28d1968f-b0fe-4dd9-bd00-b8d97db2ef2b",
+      "name": "Severely Overdue Compliance?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -660,
+        2750
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.days_overdue > 3 ? 'true' : 'false' }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "5125a7d1-26c6-4d88-bed8-9b96a0343f4c",
+      "name": "Notify Partner - Compliance Overdue",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        -440,
+        2750
+      ],
+      "parameters": {
+        "fromEmail": "\"YOUR_CA_FIRM_NAME_PLACEHOLDER\" <FIRM_EMAIL_PLACEHOLDER>",
+        "toEmail": "PARTNER_EMAIL_PLACEHOLDER",
+        "subject": "=Compliance overdue: {{ $json.client_name }} - {{ $json.compliance_type }}",
+        "emailFormat": "text",
+        "text": "={{ 'A filing is past its due date.\\n\\nClient: ' + $json.client_name + '\\nType: ' + $json.compliance_type + '\\nDue: ' + $json.due_date + '\\nDays overdue: ' + $json.days_overdue + '\\n\\nReminders have been sent. A direct call may be needed.' }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "SMTP_CRED_ID",
+          "name": "Firm Gmail SMTP"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "7560aad0-bc06-4a82-ac87-d89c34600416",
+      "name": "Note-c48dd9b0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -2200,
+        2250
+      ],
+      "parameters": {
+        "content": "## BRANCH 6 — Compliance Deadline & Reminder System\nUse Case 3: GST/ITR/TDS/ROC deadlines -> email reminders at 7d/3d/1d/due-today/\noverdue, tone escalates automatically. Overdue >3 days emails the partner.\n\nSETUP: keep Compliance_Calendar due_date populated per client per filing.\nRuns daily at 9:00 AM (instance timezone — check it under Settings).",
+        "height": 260,
+        "width": 700,
+        "color": 2
+      }
+    },
+    {
+      "id": "c8b61e5f-ea8e-46dd-9789-a49794917959",
+      "name": "Daily 930AM - Document Followup",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -2200,
+        3150
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "45edad4e-6b49-45eb-a81e-cdf7318f55ac",
+      "name": "Get All Documents Tracker",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -1980,
+        3150
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID_CA_FIRM_DB"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Documents_Tracker",
+          "cachedResultName": "Documents_Tracker"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - CA Firm"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "96d17bbb-3a9a-487e-9d2e-baeb192a1b6b",
+      "name": "Compute Pending Docs Needing Followup",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1760,
+        3150
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const hasEmail = (v) => /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(String(v || '').trim());\n\nconst MS_DAY = 24 * 60 * 60 * 1000;\nconst now = new Date();\n\nfunction daysSince(dateStr) {\n  if (!dateStr) return null;\n  const d = new Date(dateStr);\n  if (isNaN(d.getTime())) return null;\n  return Math.floor((now.getTime() - d.getTime()) / MS_DAY);\n}\n\nconst out = [];\nfor (const item of $input.all()) {\n  const r = item.json;\n  if (r.status !== 'Pending') continue;\n  const refDate = r.last_followup_date || r.requested_date;\n  const gap = daysSince(refDate);\n  if (gap === null || gap < 3) continue;\n  if (!hasEmail(r.email)) continue;  // email-only: unreachable row\n\n  out.push({\n    json: {\n      doc_id: r.doc_id,\n      client_id: r.client_id,\n      client_name: r.client_name,\n      phone: r.phone,\n      email: r.email,\n      compliance_type: r.compliance_type,\n      document_name: r.document_name,\n      requested_date: r.requested_date,\n      followup_count: Number(r.followup_count || 0)\n    }\n  });\n}\nreturn out;\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "30b372ce-e1fc-480a-9d8a-18a0445bfb48",
+      "name": "Draft Document Followup Message",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.6,
+      "position": [
+        -1540,
+        3150
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Write a short, professional email follow-up (3-4 lines) from YOUR_CA_FIRM_NAME_PLACEHOLDER reminding a client to share a still-pending document.\n\nClient: {{ $json.client_name }}\nDocument: {{ $json.document_name }}\nRelated to: {{ $json.compliance_type }}\nThis is follow-up number: {{ $json.followup_count + 1 }} (1st = gentle, 2nd = clearer, 3rd+ = firmer, mention it may delay filing/compliance).\n\nAsk them to share it at the earliest convenience.",
+        "hasOutputParser": false
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "67b10e5c-28b4-4d70-ac5e-4150eef2a0af",
+      "name": "Extract Followup Text (Document)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1320,
+        3150
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst j = $json;\nconst text = j.text || j.response?.text || j.output || '';\nreturn [{ json: { ...$('Compute Pending Docs Needing Followup').item.json, message: text } }];\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "82be927c-0d52-45d2-b0b7-6eb1dcbc9fb9",
+      "name": "Send Email - Document Followup",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        -1100,
+        3210
+      ],
+      "parameters": {
+        "fromEmail": "\"YOUR_CA_FIRM_NAME_PLACEHOLDER\" <FIRM_EMAIL_PLACEHOLDER>",
+        "toEmail": "={{ $json.email }}",
+        "subject": "={{ 'Reminder: ' + $json.document_name + ' needed' }}",
+        "emailFormat": "text",
+        "text": "={{ $json.message }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "SMTP_CRED_ID",
+          "name": "Firm Gmail SMTP"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 4000
+    },
+    {
+      "id": "95684619-235f-4baa-87f4-55fd611d3b23",
+      "name": "Update Document Followup Count",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -880,
+        3150
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID_CA_FIRM_DB"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Documents_Tracker",
+          "cachedResultName": "Documents_Tracker"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "doc_id": "={{ $json.doc_id }}",
+            "followup_count": "={{ $json.followup_count + 1 }}",
+            "last_followup_date": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "doc_id"
+          ],
+          "schema": [
+            {
+              "id": "doc_id",
+              "displayName": "doc_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "client_id",
+              "displayName": "client_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "client_name",
+              "displayName": "client_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "compliance_type",
+              "displayName": "compliance_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "document_name",
+              "displayName": "document_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "requested_date",
+              "displayName": "requested_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "received_date",
+              "displayName": "received_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "followup_count",
+              "displayName": "followup_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "last_followup_date",
+              "displayName": "last_followup_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - CA Firm"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "e9cc2e3b-4366-46ed-9688-0c3e8f8dfab9",
+      "name": "Escalate Document Followup?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -660,
+        3150
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ ($json.followup_count + 1) >= 3 ? 'true' : 'false' }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "714e833d-75b8-4373-b65c-0e8008f65907",
+      "name": "Notify Partner - Document Escalation",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        -440,
+        3150
+      ],
+      "parameters": {
+        "fromEmail": "\"YOUR_CA_FIRM_NAME_PLACEHOLDER\" <FIRM_EMAIL_PLACEHOLDER>",
+        "toEmail": "PARTNER_EMAIL_PLACEHOLDER",
+        "subject": "=Document still pending: {{ $json.client_name }}",
+        "emailFormat": "text",
+        "text": "={{ 'A client has not sent a requested document.\\n\\nClient: ' + $json.client_name + '\\nDocument: ' + $json.document_name + '\\nFollow-ups sent: ' + ($json.followup_count + 1) + '\\n\\nConsider a direct call.' }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "SMTP_CRED_ID",
+          "name": "Firm Gmail SMTP"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "ea4df946-f1e3-4252-8aad-1e74df485b34",
+      "name": "Note-2b909bcb",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -2200,
+        2650
+      ],
+      "parameters": {
+        "content": "## BRANCH 7 — Document Follow-up\nUse Case 2c: any 'Pending' row in Documents_Tracker not followed-up in 3+ days\ngets an AI-drafted email reminder (tone escalates by attempt). The 3rd+ follow-up\nemails the partner to suggest a phone call.\n\nRuns daily at 9:30 AM.",
+        "height": 240,
+        "width": 700,
+        "color": 2
+      }
+    },
+    {
+      "id": "c59de2c2-2bb8-4fbb-a9fc-b938306a30e4",
+      "name": "Daily 10AM - Lead Followup",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -2200,
+        3550
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 10,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ca1c2449-479d-46f2-a4ef-6af159f3af3f",
+      "name": "Get All Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -1980,
+        3550
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID_CA_FIRM_DB"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads",
+          "cachedResultName": "Leads"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - CA Firm"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "5e0595f8-3393-472d-8818-2404a9747eb6",
+      "name": "Compute Leads Needing Followup",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1760,
+        3550
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const hasEmail = (v) => /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(String(v || '').trim());\n\nconst todayStr = new Date().toISOString().slice(0, 10);\nconst closedStatuses = ['Converted', 'Lost', 'Cold-Closed'];\n\nconst out = [];\nfor (const item of $input.all()) {\n  const r = item.json;\n  if (closedStatuses.includes(r.status)) continue;\n  if (!r.followup_date) continue;\n  if (String(r.followup_date).slice(0, 10) > todayStr) continue;\n  if (!hasEmail(r.email)) continue;  // email-only: unreachable row\n\n  out.push({\n    json: {\n      lead_id: r.lead_id,\n      name: r.name,\n      phone: r.phone,\n      email: r.email,\n      requirement: r.requirement || 'their requirement',\n      urgency: r.urgency || 'Unclear',\n      status: r.status || 'New',\n      followup_attempts: Number(r.followup_attempts || 0)\n    }\n  });\n}\nreturn out;\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "a16d9dee-eddb-48b2-92b3-b88d0094f0fa",
+      "name": "Draft Lead Followup Message",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.6,
+      "position": [
+        -1540,
+        3550
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Write a short, friendly follow-up message (email, 2-4 lines) from YOUR_CA_FIRM_NAME_PLACEHOLDER, a Chartered Accountancy firm in India, to a prospective client who enquired about {{ $json.requirement }} but hasn't responded/converted yet. This is follow-up attempt number {{ $json.followup_attempts + 1 }}. Keep it light, not pushy, and end with a simple question or CTA to continue the conversation. Do not quote pricing.\n\nLead name: {{ $json.name }}",
+        "hasOutputParser": false
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "d0787551-b5fd-4158-8b57-3fe0a617f4cd",
+      "name": "Extract Followup Text (Lead)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1320,
+        3550
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst j = $json;\nconst text = j.text || j.response?.text || j.output || '';\nreturn [{ json: { ...$('Compute Leads Needing Followup').item.json, message: text } }];\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "f39e0290-d7cd-49d0-a2c1-b74c38e99f79",
+      "name": "Send Email - Lead Followup",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        -1100,
+        3610
+      ],
+      "parameters": {
+        "fromEmail": "\"YOUR_CA_FIRM_NAME_PLACEHOLDER\" <FIRM_EMAIL_PLACEHOLDER>",
+        "toEmail": "={{ $json.email }}",
+        "subject": "=Following up — YOUR_CA_FIRM_NAME_PLACEHOLDER",
+        "emailFormat": "text",
+        "text": "={{ $json.message }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "SMTP_CRED_ID",
+          "name": "Firm Gmail SMTP"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 4000
+    },
+    {
+      "id": "69d6c957-af53-497f-a41d-ff98f811b836",
+      "name": "Compute Next Followup / Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -880,
+        3550
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst j = $json;\nconst attempts = j.followup_attempts + 1;\nconst maxReached = attempts >= 4;\nconst next = new Date();\nnext.setDate(next.getDate() + 3);\nreturn [{\n  json: {\n    lead_id: j.lead_id,\n    phone: j.phone,\n    followup_attempts: attempts,\n    followup_date: maxReached ? '' : next.toISOString().slice(0, 10),\n    status: maxReached ? 'Cold-Closed' : j.status\n  }\n}];\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "d9d0eca8-6e7e-4b6c-b627-fa0a9aa47741",
+      "name": "Update Lead Followup Date",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -660,
+        3550
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID_CA_FIRM_DB"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads",
+          "cachedResultName": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead_id": "={{ $json.lead_id }}",
+            "phone": "={{ $json.phone }}",
+            "followup_attempts": "={{ $json.followup_attempts }}",
+            "followup_date": "={{ $json.followup_date }}",
+            "status": "={{ $json.status }}"
+          },
+          "matchingColumns": [
+            "lead_id"
+          ],
+          "schema": [
+            {
+              "id": "lead_id",
+              "displayName": "lead_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "requirement",
+              "displayName": "requirement",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "business_type",
+              "displayName": "business_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "urgency",
+              "displayName": "urgency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "qualification_score",
+              "displayName": "qualification_score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "followup_date",
+              "displayName": "followup_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "followup_attempts",
+              "displayName": "followup_attempts",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - CA Firm"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "20d03d8a-785c-486c-aeae-b0b0cb4e9ee5",
+      "name": "Note-53b9914f",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -2200,
+        3050
+      ],
+      "parameters": {
+        "content": "## BRANCH 8 — Lead Follow-up\nUse Case 4 (automatic follow-ups): any open lead whose followup_date has arrived\ngets an AI-drafted email nudge, then the next follow-up is scheduled +3 days.\nAfter 4 attempts with no movement, status auto-set to Cold-Closed.\n\nNOTE: automated nurture of prospects may engage ICAI rules on solicitation.\nHave a practising CA sign this branch off before switching it on.\n\nRuns daily at 10:00 AM.",
+        "height": 260,
+        "width": 700,
+        "color": 2
+      }
+    },
+    {
+      "id": "6654f29b-960a-4c80-bccf-97b7ed619b1d",
+      "name": "Daily 1030AM - Invoice Followup",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -2200,
+        3950
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 10,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5bc1cfa0-9c08-4a37-b322-b4ec66516f82",
+      "name": "Get All Invoices",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -1980,
+        3950
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID_CA_FIRM_DB"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Invoices",
+          "cachedResultName": "Invoices"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - CA Firm"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "3e1adf05-0c38-4695-aa49-b83c7347fd92",
+      "name": "Compute Invoice Reminder Stage",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1760,
+        3950
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const hasEmail = (v) => /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(String(v || '').trim());\n\nconst MS_DAY = 24 * 60 * 60 * 1000;\nconst todayStr = new Date().toISOString().slice(0, 10);\nconst today = new Date(todayStr + 'T00:00:00Z');\n\nfunction daysDiff(dateStr) {\n  if (!dateStr) return null;\n  const d = new Date(String(dateStr).slice(0, 10) + 'T00:00:00Z');\n  if (isNaN(d.getTime())) return null;\n  return Math.round((today.getTime() - d.getTime()) / MS_DAY); // positive = overdue\n}\n\nconst out = [];\nfor (const item of $input.all()) {\n  const r = item.json;\n  if (r.status === 'Paid') continue;\n  const overdueDays = daysDiff(r.due_date);\n  if (overdueDays === null) continue;\n\n  let stage = null;\n  if (overdueDays === -3) stage = 'upcoming_3d';\n  else if (overdueDays === 0) stage = 'due_today';\n  else if (overdueDays >= 1 && overdueDays <= 7) stage = 'overdue_mild';\n  else if (overdueDays >= 8 && overdueDays <= 15) stage = 'overdue_moderate';\n  else if (overdueDays > 15) stage = 'overdue_severe';\n\n  if (!stage) continue;\n  if (!hasEmail(r.email)) continue;  // email-only: unreachable row\n\n  out.push({\n    json: {\n      invoice_id: r.invoice_id,\n      client_id: r.client_id,\n      client_name: r.client_name,\n      phone: r.phone,\n      email: r.email,\n      amount: r.amount,\n      currency: r.currency || 'INR',\n      due_date: r.due_date,\n      reminder_count: Number(r.reminder_count || 0),\n      escalated: r.escalated || 'No',\n      days_overdue: overdueDays > 0 ? overdueDays : 0,\n      stage\n    }\n  });\n}\nreturn out;\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "9b94dd02-66c1-4597-8f9a-53a3f87bd73f",
+      "name": "Draft Invoice Reminder Message",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.6,
+      "position": [
+        -1540,
+        3950
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Write a short, professional email payment reminder (3-5 lines) from YOUR_CA_FIRM_NAME_PLACEHOLDER, a Chartered Accountancy firm in India.\n\nClient: {{ $json.client_name }}\nInvoice: {{ $json.invoice_id }}\nAmount due: {{ $json.currency }} {{ $json.amount }}\nDue date: {{ $json.due_date }}\nStage: {{ $json.stage }} (upcoming_3d = friendly heads-up, due_today = due today please pay, overdue_mild = polite overdue reminder up to a week, overdue_moderate = firmer tone 8-15 days overdue mention it's affecting the account, overdue_severe = firm professional tone, {{ $json.days_overdue }} days overdue, mention the team may follow up by call)\n\nMatch tone exactly to the stage. Include a simple payment request line. Do not be rude even at overdue_severe — stay professional.",
+        "hasOutputParser": false
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "9788c43f-b802-4c2a-afe4-c37ec193b5ca",
+      "name": "Extract Reminder Text (Invoice)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1320,
+        3950
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst j = $json;\nconst text = j.text || j.response?.text || j.output || '';\nreturn [{ json: { ...$('Compute Invoice Reminder Stage').item.json, message: text } }];\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "0991cc96-24ea-475b-a404-680a17ae7d42",
+      "name": "Send Email - Invoice Reminder",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        -1100,
+        4010
+      ],
+      "parameters": {
+        "fromEmail": "\"YOUR_CA_FIRM_NAME_PLACEHOLDER\" <FIRM_EMAIL_PLACEHOLDER>",
+        "toEmail": "={{ $json.email }}",
+        "subject": "={{ 'Payment reminder — Invoice ' + $json.invoice_id }}",
+        "emailFormat": "text",
+        "text": "={{ $json.message }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "SMTP_CRED_ID",
+          "name": "Firm Gmail SMTP"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 4000
+    },
+    {
+      "id": "9a545911-3a55-4ca5-840e-acbe503230fe",
+      "name": "Compute Invoice Update Fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -880,
+        3950
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst j = $json;\nconst overdue = j.days_overdue > 0;\nreturn [{\n  json: {\n    invoice_id: j.invoice_id,\n    status: overdue ? 'Overdue' : 'Pending',\n    reminder_count: j.reminder_count + 1,\n    last_reminder_date: new Date().toISOString(),\n    escalated: j.days_overdue > 15 ? 'Yes' : j.escalated,\n    client_name: j.client_name,\n    amount: j.amount,\n    currency: j.currency,\n    days_overdue: j.days_overdue\n  }\n}];\n"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "b51e389c-91f8-4dd2-a39d-0817fac48031",
+      "name": "Update Invoice Reminder Count",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -660,
+        3950
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID_CA_FIRM_DB"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Invoices",
+          "cachedResultName": "Invoices"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "invoice_id": "={{ $json.invoice_id }}",
+            "status": "={{ $json.status }}",
+            "reminder_count": "={{ $json.reminder_count }}",
+            "last_reminder_date": "={{ $json.last_reminder_date }}",
+            "escalated": "={{ $json.escalated }}"
+          },
+          "matchingColumns": [
+            "invoice_id"
+          ],
+          "schema": [
+            {
+              "id": "invoice_id",
+              "displayName": "invoice_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "client_id",
+              "displayName": "client_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "client_name",
+              "displayName": "client_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "amount",
+              "displayName": "amount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "currency",
+              "displayName": "currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "due_date",
+              "displayName": "due_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reminder_count",
+              "displayName": "reminder_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "last_reminder_date",
+              "displayName": "last_reminder_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "escalated",
+              "displayName": "escalated",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - CA Firm"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "3953e945-4b2e-41d1-acf9-2052b9b6a2bb",
+      "name": "Severely Overdue Invoice?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -440,
+        3950
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.days_overdue > 15 ? 'true' : 'false' }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "3e72549a-fef7-4665-8f54-959cb93c921f",
+      "name": "Notify Partner - Escalate Invoice",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        -220,
+        3950
+      ],
+      "parameters": {
+        "fromEmail": "\"YOUR_CA_FIRM_NAME_PLACEHOLDER\" <FIRM_EMAIL_PLACEHOLDER>",
+        "toEmail": "PARTNER_EMAIL_PLACEHOLDER",
+        "subject": "=Invoice severely overdue: {{ $json.client_name }}",
+        "emailFormat": "text",
+        "text": "={{ 'An invoice is more than 15 days overdue.\\n\\nClient: ' + $json.client_name + '\\nAmount: ' + $json.currency + ' ' + $json.amount + '\\nDays overdue: ' + $json.days_overdue + '\\n\\nThe invoice has been flagged as escalated.' }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "SMTP_CRED_ID",
+          "name": "Firm Gmail SMTP"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "f4e2d361-c232-4e5e-a229-9da5ccc4f918",
+      "name": "Note-cff2015d",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -2200,
+        3450
+      ],
+      "parameters": {
+        "content": "## BRANCH 9 — Invoice / Payment Follow-up\nUse Case 5 (reminders half): unpaid invoices get staged email reminders\n(3d upcoming / due today / 1-7d / 8-15d / 15d+) with escalating tone.\n>15 days overdue auto-flags escalated + emails the partner.\n\nRuns daily at 10:30 AM. Pairs with Branch 5, which marks invoices Paid.",
+        "height": 260,
+        "width": 700,
+        "color": 2
+      }
+    },
+    {
+      "id": "a7513cd1-5548-4840-a8de-5ca5f1940f1e",
+      "name": "Note-25b011cc",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -2200,
+        -900
+      ],
+      "parameters": {
+        "content": "# CA FIRM AUTOMATION SUITE — Email Edition (Phase 0)\n\nEmail-only. No WhatsApp, no Telegram, no paid licence anywhere.\nOne workflow, 5 use cases, 8 entry points:\n1. Inbound Email (IMAP)        -> Support (UC1) + Email Leads (UC4)\n2. Website Lead Webhook        -> Lead Qualification (UC4)\n3. Request Documents Webhook   -> Document Collection ask (UC2)\n4. Payment Confirmation Webhook-> Invoice status update (UC5)\n5. Daily 9:00  -> Compliance Deadline Reminders (UC3)\n6. Daily 9:30  -> Document Follow-up (UC2)\n7. Daily 10:00 -> Lead Follow-up (UC4)\n8. Daily 10:30 -> Invoice Payment Follow-up (UC5)\n   (+ a workflow-level Error Trigger as a catch-all)\n\n=== SETUP (run configure.sh, then create 3 credentials) ===\nPlaceholders filled by configure.sh:\n- GOOGLE_SHEET_ID_CA_FIRM_DB   -> your Google Sheet ID\n- FIRM_EMAIL_PLACEHOLDER       -> the firm mailbox that sends and receives\n- PARTNER_EMAIL_PLACEHOLDER    -> where escalation alerts go\n- YOUR_CA_FIRM_NAME_PLACEHOLDER-> appears in drafted messages and the From name\n\nCredentials to create in n8n (names must match exactly):\n- 'Google Sheets - CA Firm'  (OAuth2)\n- 'Firm Gmail SMTP'  -> smtp.gmail.com : 465, SSL on, user = firm email,\n                        password = Google App Password (needs 2-step verification)\n- 'Firm Gmail IMAP'  -> imap.gmail.com : 993, SSL on, same user + app password\n- 'Groq API Key (OpenAI Compatible)'  (OpenAI cred type; base URL already set)\n\nSheet tabs required: Clients, Documents_Tracker, Compliance_Calendar, Leads,\nInvoices, Query_Log, Error_Log. Exact headers are in SHEET_TEMPLATE.md.\n\nEvery fallible node routes its error output into the shared 'Build Error Log Entry'\nchain (Error_Log row + partner email). The Error Trigger feeds the same chain.\n\nKNOWN PHASE 0 LIMITS: replies are not RFC-threaded (no In-Reply-To header on the\nSMTP node), and Gmail caps sending at ~500/day consumer, ~2000/day Workspace.",
+        "height": 560,
+        "width": 900,
+        "color": 1
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger (Workflow-level catch-all)": {
+      "main": [
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Error Log Entry": {
+      "main": [
+        [
+          {
+            "node": "Log Error to Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Error to Sheet": {
+      "main": [
+        [
+          {
+            "node": "Notify Partner - Workflow Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model (Shared)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Draft Website Lead Opening Message",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Classify Website Lead",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Email Support Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Draft Email Lead Response",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Draft Document Request Message",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Draft Payment Thank You Message",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Draft Compliance Reminder",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Draft Document Followup Message",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Draft Lead Followup Message",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Draft Invoice Reminder Message",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Website Lead Form Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate & Parse Lead Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & Parse Lead Payload": {
+      "main": [
+        [
+          {
+            "node": "Valid Payload?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Respond - 500 Processing Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid Payload?": {
+      "main": [
+        [
+          {
+            "node": "Respond - 200 Lead Received",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond - 400 Invalid Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond - 200 Lead Received": {
+      "main": [
+        [
+          {
+            "node": "Create Lead from Website",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Lead from Website": {
+      "main": [
+        [
+          {
+            "node": "Draft Website Lead Opening Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Website Lead Opening Message": {
+      "main": [
+        [
+          {
+            "node": "Classify Website Lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Website Lead": {
+      "main": [
+        [
+          {
+            "node": "Parse Website Lead Classification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Website Lead Classification": {
+      "main": [
+        [
+          {
+            "node": "Update Website Lead Classification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Website Lead Classification": {
+      "main": [
+        [
+          {
+            "node": "Has Email?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Is Urgent Website Lead?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Email?": {
+      "main": [
+        [
+          {
+            "node": "Send Email - Website Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email - Website Lead": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Urgent Website Lead?": {
+      "main": [
+        [
+          {
+            "node": "Notify Partner - Urgent Website Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Partner - Urgent Website Lead": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All Clients (Email)": {
+      "main": [
+        [
+          {
+            "node": "Match Client by Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Compliance (Email Context)": {
+      "main": [
+        [
+          {
+            "node": "Get Documents (Email Context)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Documents (Email Context)": {
+      "main": [
+        [
+          {
+            "node": "Build Client Context Summary (Email)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Email Sender & Body": {
+      "main": [
+        [
+          {
+            "node": "Get All Clients (Email)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match Client by Email": {
+      "main": [
+        [
+          {
+            "node": "Is Known Client? (Email)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Known Client? (Email)": {
+      "main": [
+        [
+          {
+            "node": "Get Compliance (Email Context)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Lead from Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Client Context Summary (Email)": {
+      "main": [
+        [
+          {
+            "node": "Email Support Agent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Support Memory (Email)": {
+      "ai_memory": [
+        [
+          {
+            "node": "Email Support Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Support Agent": {
+      "main": [
+        [
+          {
+            "node": "Reply to Client Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply to Client Email": {
+      "main": [
+        [
+          {
+            "node": "Log Email Query",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Email Query": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Lead from Email": {
+      "main": [
+        [
+          {
+            "node": "Draft Email Lead Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Email Lead Response": {
+      "main": [
+        [
+          {
+            "node": "Reply to New Email Lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply to New Email Lead": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All Clients (Doc Request)": {
+      "main": [
+        [
+          {
+            "node": "Find Client for Document Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Document Requests": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request Documents Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Document Request Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Document Request Payload": {
+      "main": [
+        [
+          {
+            "node": "Valid Document Request?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Respond - 500 Doc Request Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid Document Request?": {
+      "main": [
+        [
+          {
+            "node": "Respond - 200 Doc Request Received",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond - 400 Bad Doc Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond - 200 Doc Request Received": {
+      "main": [
+        [
+          {
+            "node": "Get All Clients (Doc Request)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Client for Document Request": {
+      "main": [
+        [
+          {
+            "node": "Build Document Rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Document Request Message Data",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Document Rows": {
+      "main": [
+        [
+          {
+            "node": "Append Document Requests",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Document Request Message Data": {
+      "main": [
+        [
+          {
+            "node": "Draft Document Request Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Document Request Message": {
+      "main": [
+        [
+          {
+            "node": "Extract Draft Text (Doc Request)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Draft Text (Doc Request)": {
+      "main": [
+        [
+          {
+            "node": "Send Email - Document Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email - Document Request": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All Invoices (Payment)": {
+      "main": [
+        [
+          {
+            "node": "Match & Update Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Invoice Paid": {
+      "main": [
+        [
+          {
+            "node": "Draft Payment Thank You Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Payment Confirmation Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Payment Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Payment Payload": {
+      "main": [
+        [
+          {
+            "node": "Valid Payment Payload?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Respond - 500 Payment Processing Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid Payment Payload?": {
+      "main": [
+        [
+          {
+            "node": "Respond - 200 Payment Received",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond - 400 Bad Payment Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond - 200 Payment Received": {
+      "main": [
+        [
+          {
+            "node": "Get All Invoices (Payment)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match & Update Invoice": {
+      "main": [
+        [
+          {
+            "node": "Invoice Found?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Invoice Found?": {
+      "main": [
+        [
+          {
+            "node": "Mark Invoice Paid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Payment Thank You Message": {
+      "main": [
+        [
+          {
+            "node": "Extract Thank You Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Thank You Text": {
+      "main": [
+        [
+          {
+            "node": "Send Email - Payment Receipt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email - Payment Receipt": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All Compliance Calendar": {
+      "main": [
+        [
+          {
+            "node": "Compute Days Until Due & Filter",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Compliance Reminder Count": {
+      "main": [
+        [
+          {
+            "node": "Severely Overdue Compliance?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily 9AM - Compliance Check": {
+      "main": [
+        [
+          {
+            "node": "Get All Compliance Calendar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Days Until Due & Filter": {
+      "main": [
+        [
+          {
+            "node": "Draft Compliance Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Compliance Reminder": {
+      "main": [
+        [
+          {
+            "node": "Extract Reminder Text (Compliance)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Reminder Text (Compliance)": {
+      "main": [
+        [
+          {
+            "node": "Send Email - Compliance Reminder",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Update Compliance Reminder Count",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email - Compliance Reminder": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Severely Overdue Compliance?": {
+      "main": [
+        [
+          {
+            "node": "Notify Partner - Compliance Overdue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Partner - Compliance Overdue": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All Documents Tracker": {
+      "main": [
+        [
+          {
+            "node": "Compute Pending Docs Needing Followup",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Document Followup Count": {
+      "main": [
+        [
+          {
+            "node": "Escalate Document Followup?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily 930AM - Document Followup": {
+      "main": [
+        [
+          {
+            "node": "Get All Documents Tracker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Pending Docs Needing Followup": {
+      "main": [
+        [
+          {
+            "node": "Draft Document Followup Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Document Followup Message": {
+      "main": [
+        [
+          {
+            "node": "Extract Followup Text (Document)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Followup Text (Document)": {
+      "main": [
+        [
+          {
+            "node": "Send Email - Document Followup",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Update Document Followup Count",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email - Document Followup": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escalate Document Followup?": {
+      "main": [
+        [
+          {
+            "node": "Notify Partner - Document Escalation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Partner - Document Escalation": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All Leads": {
+      "main": [
+        [
+          {
+            "node": "Compute Leads Needing Followup",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Next Followup / Status": {
+      "main": [
+        [
+          {
+            "node": "Update Lead Followup Date",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Lead Followup Date": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily 10AM - Lead Followup": {
+      "main": [
+        [
+          {
+            "node": "Get All Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Leads Needing Followup": {
+      "main": [
+        [
+          {
+            "node": "Draft Lead Followup Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Lead Followup Message": {
+      "main": [
+        [
+          {
+            "node": "Extract Followup Text (Lead)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Followup Text (Lead)": {
+      "main": [
+        [
+          {
+            "node": "Send Email - Lead Followup",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Compute Next Followup / Status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email - Lead Followup": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All Invoices": {
+      "main": [
+        [
+          {
+            "node": "Compute Invoice Reminder Stage",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Invoice Reminder Count": {
+      "main": [
+        [
+          {
+            "node": "Severely Overdue Invoice?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily 1030AM - Invoice Followup": {
+      "main": [
+        [
+          {
+            "node": "Get All Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Invoice Reminder Stage": {
+      "main": [
+        [
+          {
+            "node": "Draft Invoice Reminder Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Invoice Reminder Message": {
+      "main": [
+        [
+          {
+            "node": "Extract Reminder Text (Invoice)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Reminder Text (Invoice)": {
+      "main": [
+        [
+          {
+            "node": "Send Email - Invoice Reminder",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Compute Invoice Update Fields",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email - Invoice Reminder": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Invoice Update Fields": {
+      "main": [
+        [
+          {
+            "node": "Update Invoice Reminder Count",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Severely Overdue Invoice?": {
+      "main": [
+        [
+          {
+            "node": "Notify Partner - Escalate Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Partner - Escalate Invoice": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Build Error Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Inbound Email Trigger (IMAP)": {
+      "main": [
+        [
+          {
+            "node": "Parse Email Sender & Body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "meta": {
+    "templateId": "ca-firm-automation-zero-to-pro"
+  }
+}
