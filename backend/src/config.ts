@@ -51,6 +51,19 @@ const apiSchema = z.object({
    * Per-user auth arrives with the dashboard in Phase 5.
    */
   INTERNAL_API_TOKEN: z.string().min(32, 'must be at least 32 characters'),
+  /**
+   * Origins the `/app/*` scope will accept an unsafe method from, comma-separated.
+   *
+   * Empty is the correct value for the intended deployment and is therefore the default: the
+   * dashboard's server calls this API from the same host and sends no `Origin` header at all, so
+   * nothing needs to be listed. Adding one is for the case where a browser talks to this port
+   * directly — a developer running the web tier on :3001 against this on :3000.
+   *
+   * Not a general CORS policy. Nothing here sends `Access-Control-Allow-Origin`; this list only
+   * decides whether a request that *arrived* with an Origin is honoured. See src/api/appAuth.ts.
+   */
+  APP_ORIGINS: z.string().default('')
+    .transform((v) => v.split(',').map((s) => s.trim()).filter(Boolean)),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
     .default('info'),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),

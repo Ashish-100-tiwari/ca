@@ -1,0 +1,9 @@
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+
+# Real secrets. .env.example is the committed one.
+.env
+.env.local
+.env*.local

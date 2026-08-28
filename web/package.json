@@ -1,0 +1,26 @@
+{
+  "name": "ca-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The dashboard. Server-rendered Next.js in front of the backend's /app/* scope.",
+  "scripts": {
+    "dev": "next dev --port 4000",
+    "build": "next build",
+    "start": "next start --port 4000",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "next": "^16.3.3",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
+  },
+  "devDependencies": {
+    "@types/node": "^24.5.2",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.5",
+    "typescript": "^5.9.2"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

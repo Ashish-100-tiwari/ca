@@ -22,7 +22,9 @@
  *  * **The hold is the retry budget.** A retryable failure leaves the row 'pending' with its hold
  *    untouched, so the next pass (five minutes later) tries again — until the hold expires, at
  *    which point the message is the queue's and this pass gives up rather than delaying it further.
- *    No attempt counter, no backoff table: the deadline the row already carries is the bound.
+ *    No attempt counter, no backoff table: the deadline the row already carries is the bound. The
+ *    other half of that sentence is "the *next* pass": a pass attempts any given row at most once,
+ *    or a rate-limited message would be retried in a tight loop until the pass limit ran out.
  *  * **Nothing here ever unlocks a send in flight.** Every terminal write requires the row to
  *    still be unsent *and* unclaimed (`send_attempts = 0`) before it clears `deferred_until`,
  *    because that column is also the send queue's lease. Clearing another worker's lease is how
@@ -36,7 +38,9 @@
  * every model call in one pass is what makes one rate limit, one timeout policy and one place to
  * look when a firm asks what the AI has been doing.
  */
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import {
+  and, asc, desc, eq, inArray, isNotNull, isNull, lte, notInArray, or, sql,
+} from 'drizzle-orm';
 import type { Tx } from '../db/client.ts';
 import { leads, messages, tenantCredentials, tenants } from '../db/schema.ts';
 import type { AiConfig } from '../config.ts';
@@ -172,9 +176,16 @@ type ClaimedDraft = {
  *
  * Rows whose message has already gone out are claimed too, deliberately. They are how the index
  * stays small: the pass marks them 'expired' rather than leaving them 'pending' for ever.
+ *
+ * `alreadyTried` is every row this pass has already had a go at, and excluding it is what makes
+ * one attempt per row per pass true. Without it a retryable failure is an immediate loop: a
+ * rate-limited row goes back to 'pending' with its hold intact, is the oldest pending row again,
+ * and is claimed again — one message consuming the whole pass, and with it up to `limit` of the
+ * firm's daily model calls, none of them refundable if the failure was a timeout. The retry belongs
+ * to the *next* pass, five minutes later, which is what the hold is a budget for.
  */
 async function claimNextDraft(
-  tx: Tx, tenantId: string, now: Date,
+  tx: Tx, tenantId: string, now: Date, alreadyTried: string[],
 ): Promise<ClaimedDraft | null> {
   const mid = or(
     eq(messages.draftStatus, 'pending'),
@@ -183,9 +194,12 @@ async function claimNextDraft(
       or(isNull(messages.deferredUntil), lte(messages.deferredUntil, now)),
     ),
   );
+  const fresh = alreadyTried.length === 0
+    ? undefined
+    : notInArray(messages.id, alreadyTried);
 
   const due = await tx.select({ id: messages.id }).from(messages)
-    .where(and(eq(messages.tenantId, tenantId), mid))
+    .where(and(eq(messages.tenantId, tenantId), mid, fresh))
     .orderBy(asc(messages.createdAt))
     .limit(1);
 
@@ -611,10 +625,14 @@ async function pendingClassifications(
 /**
  * The tenth chain. Enrichment, and treated as such throughout.
  *
- * `classifyLead` cannot throw for a bad response — it returns 'Unclear'/'Unclear', which is what
- * every lead looks like before anyone has read it — so the only failures here are provider
- * failures, and those leave the row exactly as it was for the next pass. No lead is ever gated on
- * having been classified and no email says anything different because of one.
+ * `classifyLead` cannot throw for a bad response — it returns 'Unclear'/'unclear', meaning the
+ * enquiry was read and did not say — so the only failures here are provider failures, and those
+ * leave the row exactly as it was for the next pass. No lead is ever gated on having been
+ * classified and no email says anything different because of one.
+ *
+ * That 'unclear' has to be a word the column accepts, and 0006 is the migration that made it one.
+ * The alternative — writing NULL when the answer is unreadable — would leave the lead in the scan
+ * below for ever, re-read once a pass, at the firm's expense, for the same answer every time.
  */
 async function classifyPending(
   runTx: TxRunner,
@@ -696,10 +714,17 @@ export async function draftPass(
 
   const report = emptyReport(context.cap);
 
+  // One attempt per row per pass. Every terminal outcome takes a row out of the pending set by
+  // itself, so in practice this is about the one outcome that does not — 'retry', which puts the
+  // row back exactly as it found it. Holding the list rather than special-casing that outcome is
+  // the version that stays true if a later outcome does the same thing.
+  const tried: string[] = [];
+
   for (let n = 0; n < limit; n++) {
     const now = options.now ?? new Date();
-    const claimed = await runTx((tx) => claimNextDraft(tx, tenantId, now));
+    const claimed = await runTx((tx) => claimNextDraft(tx, tenantId, now, tried));
     if (!claimed) break;
+    tried.push(claimed.id);
     report.considered++;
 
     const outcome = await draftClaimed(runTx, completer, context, claimed, now, options.log);

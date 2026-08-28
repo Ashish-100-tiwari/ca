@@ -9,11 +9,14 @@
  */
 import Fastify, { type FastifyInstance } from 'fastify';
 import { sql } from 'drizzle-orm';
-import { loadApiConfig, loadMasterKey, type ApiConfig } from '../config.ts';
+import { loadApiConfig, loadDbConfig, loadMasterKey, type ApiConfig } from '../config.ts';
 import { appDb, closePools, verifyIsolation } from '../db/client.ts';
 import { makeAuthHook, requireTenant } from './auth.ts';
+import { makeSessionHook } from './appAuth.ts';
+import { LoginThrottle } from '../auth/throttle.ts';
 import { mapPgError } from './pgErrors.ts';
 import { registerAdminRoutes } from './routes/admin.ts';
+import { registerAppRoutes, registerAppSessionRoutes } from './routes/app.ts';
 import { registerEntityRoutes } from './routes/entities.ts';
 import { registerJobRunRoutes } from './routes/jobRuns.ts';
 import { registerTenantRoutes } from './routes/tenant.ts';
@@ -75,6 +78,27 @@ export function buildServer(config: ApiConfig, masterKey: Buffer): FastifyInstan
     registerJobRunRoutes(scope);
   });
 
+  /**
+   * The dashboard, Phase 5. Two sibling scopes rather than one with an exception in it:
+   * `/app/login` and `/app/logout` must work without a valid session, and everything else must
+   * not. A hook with a carve-out is a hook the next person adds a second carve-out to.
+   *
+   * One throttle for the process, shared by both scopes' login route — it is the state that makes
+   * a failed-login counter mean anything, so it must not be per-request. See auth/throttle.ts for
+   * why in-process is honest today and what has to change if a second instance is ever started.
+   */
+  const throttle = new LoginThrottle();
+  const requireSession = makeSessionHook(config.APP_ORIGINS);
+
+  app.register(async (scope) => {
+    registerAppRoutes(scope, throttle);
+  });
+
+  app.register(async (scope) => {
+    scope.addHook('onRequest', requireSession);
+    registerAppSessionRoutes(scope);
+  });
+
   return app;
 }
 
@@ -96,6 +120,17 @@ async function main(): Promise<void> {
 
   const app = buildServer(config, masterKey);
   app.log.info({ role: isolation.role }, 'tenant isolation verified');
+
+  // Said at boot rather than discovered as a 500 on the login form. Login is the one cross-tenant
+  // read in the product — an email address arrives with no tenant — so without the admin role the
+  // dashboard cannot sign anybody in. Not fatal: an instance serving only /v1 to our own
+  // infrastructure is a legitimate deployment, and it should not refuse to start over this.
+  if (!loadDbConfig().DATABASE_ADMIN_URL) {
+    app.log.warn(
+      'DATABASE_ADMIN_URL is not set — dashboard sign-in cannot resolve an email address to a '
+      + 'tenant and will fail. Tenant provisioning and the importer are unavailable too.',
+    );
+  }
 
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, 'shutting down');

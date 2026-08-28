@@ -9,7 +9,7 @@
  *
  *   1. strip ``` fences and try JSON.parse
  *   2. failing that, pull the first {...} out with a regex and try again
- *   3. failing that, return `{ requirement: 'Unclear', urgency: 'Unclear' }`
+ *   3. failing that, return `{ requirement: 'Unclear', urgency: 'unclear' }`
  *
  * One real fix, not a redesign: the prototype's second `JSON.parse` was itself unguarded, so a
  * response containing `{ not json }` threw out of the node that existed to stop exactly that. Here
@@ -17,9 +17,12 @@
  * cannot throw, which is what lets its caller treat classification as best-effort enrichment
  * rather than a step that can fail a lead.
  *
- * And that is all this is: enrichment. 'Unclear'/'Unclear' is a perfectly good state for a lead
- * row — it is what every lead looks like before anyone has read it — so nothing downstream is
- * gated on a successful classification, and no email says anything different because of one.
+ * And that is all this is: enrichment. 'Unclear'/'unclear' is a perfectly good state for a lead
+ * row — it says the enquiry was read and did not say, which is a thing a partner may usefully
+ * know — so nothing downstream is gated on a successful classification, and no email says
+ * anything different because of one. It is deliberately not the same as the NULL urgency a lead
+ * arrives with: that one means nobody has read it yet, and it is what the drafting pass scans
+ * for. Answering an unreadable enquiry with NULL would leave it in that scan for ever. See 0006.
  */
 import { AiError } from './provider.ts';
 import type { Completer } from './provider.ts';
@@ -27,13 +30,18 @@ import { leadClassificationPrompt } from './prompts.ts';
 
 export type LeadClassification = {
   requirement: string;
-  urgency: 'High' | 'Medium' | 'Low' | 'Unclear';
+  urgency: 'high' | 'medium' | 'low' | 'unclear';
 };
 
-/** Phase 0's own fallback, verbatim. */
+/**
+ * Phase 0's own fallback, in this column's vocabulary.
+ *
+ * `requirement` is free text and Phase 0's word for it is kept exactly. `urgency` is an enum the
+ * database defines, so the prototype's 'Unclear' is written as the word the column holds.
+ */
 export const FALLBACK_CLASSIFICATION: LeadClassification = {
   requirement: 'Unclear',
-  urgency: 'Unclear',
+  urgency: 'unclear',
 };
 
 /**
@@ -42,14 +50,19 @@ export const FALLBACK_CLASSIFICATION: LeadClassification = {
  * A closed vocabulary because this column is read by code and eventually sorted on in a dashboard,
  * and a model that answers "quite urgent" or "high - they mentioned a deadline" would otherwise
  * put free text in a field the rest of the system treats as an enum. Anything unrecognised becomes
- * 'Unclear', which is the truth: we do not know.
+ * 'unclear', which is the truth: we do not know.
+ *
+ * The four words are the ones `leads_urgency_check` permits (0001, widened by 0006) and not the
+ * four the prompt asks the model for — the prompt keeps Phase 0's capitalised "High/Medium/Low/
+ * Unclear", and this is the function that maps one onto the other. They were allowed to differ
+ * once, and the result was a classifier that could not write to its own column.
  */
 const normaliseUrgency = (value: unknown): LeadClassification['urgency'] => {
   const text = typeof value === 'string' ? value.trim().toLowerCase() : '';
-  if (text.startsWith('high') || text === 'urgent') return 'High';
-  if (text.startsWith('med')) return 'Medium';
-  if (text.startsWith('low')) return 'Low';
-  return 'Unclear';
+  if (text.startsWith('high') || text === 'urgent') return 'high';
+  if (text.startsWith('med')) return 'medium';
+  if (text.startsWith('low')) return 'low';
+  return 'unclear';
 };
 
 /**

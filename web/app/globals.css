@@ -1,0 +1,203 @@
+/*
+ * Hand-written CSS, no framework.
+ *
+ * Not asceticism: a utility framework is a build-time dependency, a config file and a class
+ * vocabulary, and this dashboard is four screens. System fonts for the same reason — a webfont is
+ * a request that blocks text on a connection we do not control, and an approval queue is read, not
+ * admired.
+ *
+ * Colours are chosen for contrast at a glance rather than for a palette. The only one that carries
+ * meaning is the amber on a draft that failed to generate: those rows still need a decision and are
+ * the easiest thing in the queue to skim past.
+ */
+
+:root {
+  --ink: #16202b;
+  --ink-soft: #5a6b7c;
+  --line: #dfe5ea;
+  --page: #f6f8fa;
+  --card: #ffffff;
+  --accent: #1c4f8b;
+  --accent-ink: #ffffff;
+  --warn-bg: #fff6e5;
+  --warn-line: #e8c583;
+  --warn-ink: #7a4f00;
+  --bad: #a3271f;
+  --good: #1f6b3a;
+  --radius: 6px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+a { color: var(--accent); }
+a:hover { text-decoration: none; }
+
+/* ------------------------------------------------------------------ layout */
+
+.shell { max-width: 60rem; margin: 0 auto; padding: 0 1rem 4rem; }
+
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: baseline;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+  padding: 0.85rem 1rem;
+  margin-bottom: 1.5rem;
+}
+.topbar .brand { font-weight: 650; letter-spacing: -0.01em; }
+.topbar .who { color: var(--ink-soft); font-size: 0.9rem; }
+.topbar form { display: inline; }
+
+h1 { font-size: 1.4rem; margin: 0 0 0.35rem; letter-spacing: -0.01em; }
+h2 { font-size: 1.05rem; margin: 1.75rem 0 0.6rem; }
+.sub { color: var(--ink-soft); margin: 0 0 1.25rem; font-size: 0.92rem; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 1rem 1.1rem;
+  margin-bottom: 1rem;
+}
+
+/* -------------------------------------------------------------------- queue */
+
+.queue { list-style: none; margin: 0; padding: 0; }
+.queue li {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  margin-bottom: 0.6rem;
+}
+.queue a {
+  display: block;
+  padding: 0.8rem 1rem;
+  text-decoration: none;
+  color: inherit;
+}
+.queue a:hover { background: #f0f5fa; }
+.queue .subject { font-weight: 600; }
+.queue .meta { color: var(--ink-soft); font-size: 0.86rem; margin-top: 0.2rem; }
+
+/* A draft whose model call failed. The template wording is in the body and it still needs a
+ * human — so it is marked, not hidden. */
+.queue li.attention { border-color: var(--warn-line); background: var(--warn-bg); }
+.queue li.attention a:hover { background: #fdf0d8; }
+
+.tag {
+  display: inline-block;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.05rem 0.5rem;
+  color: var(--ink-soft);
+  background: var(--page);
+  margin-right: 0.35rem;
+  vertical-align: 1px;
+}
+.tag.attention { border-color: var(--warn-line); color: var(--warn-ink); background: transparent; }
+
+/* ------------------------------------------------------------------- thread */
+
+.thread { margin: 0; padding: 0; list-style: none; }
+.thread li {
+  border-left: 3px solid var(--line);
+  padding: 0.15rem 0 0.15rem 0.85rem;
+  margin-bottom: 1rem;
+}
+.thread li.inbound { border-left-color: var(--accent); }
+.thread .who { font-size: 0.86rem; color: var(--ink-soft); margin-bottom: 0.25rem; }
+.body-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.88rem;
+  margin: 0;
+}
+
+/* -------------------------------------------------------------------- forms */
+
+label { display: block; font-weight: 600; font-size: 0.9rem; margin-bottom: 0.3rem; }
+.hint { font-weight: 400; color: var(--ink-soft); font-size: 0.85rem; }
+
+input[type="email"], input[type="password"], input[type="text"], textarea {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.6rem;
+}
+textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+input:focus, textarea:focus, button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.field { margin-bottom: 0.9rem; }
+
+button {
+  font: inherit;
+  font-weight: 600;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  padding: 0.45rem 0.9rem;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: #eef3f8; }
+button[disabled] { opacity: 0.55; cursor: progress; }
+
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+button.primary:hover:not(:disabled) { background: #17416f; }
+button.link {
+  border: 0; background: none; padding: 0; color: var(--accent);
+  text-decoration: underline; font-weight: 400;
+}
+
+.actions { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-top: 0.9rem; }
+
+/* ------------------------------------------------------------------ notices */
+
+.error, .notice {
+  border-radius: var(--radius);
+  padding: 0.6rem 0.8rem;
+  margin-bottom: 1rem;
+  font-size: 0.92rem;
+  border: 1px solid;
+}
+.error { border-color: #e3b5b1; background: #fdf1f0; color: var(--bad); }
+.notice { border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn-ink); }
+
+.empty { color: var(--ink-soft); padding: 2rem 0; text-align: center; }
+
+/* --------------------------------------------------------------- login page */
+
+.login {
+  max-width: 22rem;
+  margin: 4rem auto;
+  padding: 0 1rem;
+}
+.login h1 { margin-bottom: 1.25rem; }
+.login button { width: 100%; }

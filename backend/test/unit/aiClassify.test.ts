@@ -4,12 +4,15 @@
  * Phase 0 asked the model for strict JSON and got ```json fences, a sentence of preamble, a nested
  * wrapper object, and occasionally a paragraph explaining the classification. Every case in this
  * file is one of those shapes, and every one of them has to end in either a usable answer or
- * Unclear/Unclear — never a throw, because classification runs inside the loop that creates a lead
+ * Unclear/unclear — never a throw, because classification runs inside the loop that creates a lead
  * and a lead the firm loses is worse than a lead whose requirement nobody read.
  *
  * The two normalisers are tested through the parser rather than directly, which is how the rest of
  * the system reaches them: `leads.urgency` is treated as an enum by everything downstream, and the
  * only thing standing between "quite urgent, they mentioned a deadline" and that column is here.
+ * Which is also why one test here names the four permitted words rather than trusting the type: a
+ * closed vocabulary the compiler agrees with is still wrong if the database disagrees, and it was
+ * — the classifier answered 'High' at a column that takes 'high'. See migrations/0006.
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
@@ -41,14 +44,14 @@ describe('parseClassification on the shapes a model actually returns', () => {
   it('bare JSON, which is what was asked for', () => {
     assert.deepEqual(
       parseClassification('{"requirement": "GST Registration", "urgency": "High"}'),
-      { requirement: 'GST Registration', urgency: 'High' },
+      { requirement: 'GST Registration', urgency: 'high' },
     );
   });
 
   it('fenced JSON, which is what usually arrives', () => {
     const raw = '```json\n{"requirement": "ITR Filing", "urgency": "Medium"}\n```';
     assert.deepEqual(
-      parseClassification(raw), { requirement: 'ITR Filing', urgency: 'Medium' },
+      parseClassification(raw), { requirement: 'ITR Filing', urgency: 'medium' },
     );
   });
 
@@ -57,7 +60,7 @@ describe('parseClassification on the shapes a model actually returns', () => {
       + '{"requirement": "Company Incorporation", "urgency": "Low"}\n\n'
       + 'Let me know if you would like me to explain.';
     assert.deepEqual(
-      parseClassification(raw), { requirement: 'Company Incorporation', urgency: 'Low' },
+      parseClassification(raw), { requirement: 'Company Incorporation', urgency: 'low' },
     );
   });
 
@@ -65,14 +68,14 @@ describe('parseClassification on the shapes a model actually returns', () => {
     for (const wrapper of ['classification', 'result', 'output']) {
       const raw = `{"${wrapper}": {"requirement": "Tax Audit", "urgency": "High"}}`;
       assert.deepEqual(
-        parseClassification(raw), { requirement: 'Tax Audit', urgency: 'High' }, wrapper,
+        parseClassification(raw), { requirement: 'Tax Audit', urgency: 'high' }, wrapper,
       );
     }
   });
 
   it('prefers the top level when the answer is there, wrapper or not', () => {
     const raw = '{"requirement": "Bookkeeping", "urgency": "Low", "result": {"urgency": "High"}}';
-    assert.deepEqual(parseClassification(raw), { requirement: 'Bookkeeping', urgency: 'Low' });
+    assert.deepEqual(parseClassification(raw), { requirement: 'Bookkeeping', urgency: 'low' });
   });
 
   it('a one-element array, which the second defence recovers rather than shrugging at', () => {
@@ -81,7 +84,7 @@ describe('parseClassification on the shapes a model actually returns', () => {
     // same answer as one that does not, which is the outcome to want.
     assert.deepEqual(
       parseClassification('[{"requirement": "GST Registration", "urgency": "High"}]'),
-      { requirement: 'GST Registration', urgency: 'High' },
+      { requirement: 'GST Registration', urgency: 'high' },
     );
   });
 });
@@ -104,7 +107,7 @@ describe('parseClassification never throws, whatever it is handed', () => {
   ] as const;
 
   for (const [name, raw] of rubbish) {
-    it(`${name} becomes Unclear/Unclear`, () => {
+    it(`${name} becomes Unclear/unclear`, () => {
       assert.deepEqual(parseClassification(raw), FALLBACK_CLASSIFICATION);
     });
   }
@@ -119,23 +122,35 @@ describe('urgency is one of four words, because a column is sorted on it', () =>
     parseClassification(JSON.stringify({ requirement: 'ITR Filing', urgency: value })).urgency;
 
   it('reads the model\'s embellishments back to the enum', () => {
-    assert.equal(urgency('High'), 'High');
-    assert.equal(urgency('high - they mentioned a deadline'), 'High');
-    assert.equal(urgency('urgent'), 'High');
-    assert.equal(urgency('  MEDIUM  '), 'Medium');
-    assert.equal(urgency('med'), 'Medium');
-    assert.equal(urgency('low priority'), 'Low');
+    assert.equal(urgency('High'), 'high');
+    assert.equal(urgency('high - they mentioned a deadline'), 'high');
+    assert.equal(urgency('urgent'), 'high');
+    assert.equal(urgency('  MEDIUM  '), 'medium');
+    assert.equal(urgency('med'), 'medium');
+    assert.equal(urgency('low priority'), 'low');
   });
 
   it('refuses to guess at anything else', () => {
-    for (const value of ['quite urgent', 'critical', 'P1', '', 'unclear']) {
-      assert.equal(urgency(value), 'Unclear', value);
+    for (const value of ['quite urgent', 'critical', 'P1', '', 'Unclear']) {
+      assert.equal(urgency(value), 'unclear', value);
     }
   });
 
+  it('answers only in the words leads_urgency_check permits', () => {
+    // Not a restatement of the type. The type said one thing and the CHECK constraint another for
+    // the whole of Phase 4's first cut, so every classification the pass attempted was rejected by
+    // Postgres and swallowed as an unreadable lead. These four strings are the migration's.
+    const permitted = new Set(['low', 'medium', 'high', 'unclear']);
+    const answers = [
+      'High', 'high - they mentioned a deadline', 'urgent', '  MEDIUM  ', 'med', 'low priority',
+      'Unclear', 'quite urgent', 'critical', 'P1', '',
+    ];
+    for (const value of answers) assert.equal(permitted.has(urgency(value)), true, value);
+  });
+
   it('does not let a non-string through into the enum', () => {
-    assert.equal(parseClassification('{"requirement": "ITR", "urgency": 3}').urgency, 'Unclear');
-    assert.equal(parseClassification('{"requirement": "ITR", "urgency": null}').urgency, 'Unclear');
+    assert.equal(parseClassification('{"requirement": "ITR", "urgency": 3}').urgency, 'unclear');
+    assert.equal(parseClassification('{"requirement": "ITR", "urgency": null}').urgency, 'unclear');
   });
 });
 
@@ -169,7 +184,7 @@ describe('classifyLead', () => {
   it('asks at temperature 0, because the same enquiry twice is not meant to vary', async () => {
     const model = saying('{"requirement": "GST Registration", "urgency": "High"}');
     const result = await classifyLead(model, 'I need GST registration for my shop.');
-    assert.deepEqual(result, { requirement: 'GST Registration', urgency: 'High' });
+    assert.deepEqual(result, { requirement: 'GST Registration', urgency: 'high' });
 
     const req = model.seen[0];
     assert.notEqual(req, undefined);

@@ -105,7 +105,7 @@ export type IsolationReport = {
 const RLS_TABLES = [
   'tenants', 'tenant_data_keys', 'tenant_credentials', 'clients', 'documents',
   'compliance_items', 'invoices', 'leads', 'messages', 'job_runs', 'errors',
-  'send_quota', 'mailbox_state', 'ai_usage',
+  'send_quota', 'mailbox_state', 'ai_usage', 'users', 'sessions',
 ];
 
 /**

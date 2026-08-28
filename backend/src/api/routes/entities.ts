@@ -23,6 +23,7 @@ import { loadAiConfig, type AiConfig } from '../../config.ts';
 import {
   clients, complianceItems, documents, invoices, leads, messages, tenants,
 } from '../../db/schema.ts';
+import { approveMessage } from '../../domain/approval.ts';
 import { markDocumentReceived } from '../../domain/documents.ts';
 import { alreadyWritten } from '../../email/receive.ts';
 import { enqueue } from '../../email/send.ts';
@@ -201,7 +202,10 @@ export function registerEntityRoutes(app: FastifyInstance): void {
       source: z.enum(['email', 'website', 'manual']).optional(),
       requirement: z.string().optional(),
       businessType: z.string().optional(),
-      urgency: z.enum(['low', 'medium', 'high']).optional(),
+      // 'unclear' is the classifier's answer for an enquiry it read and could not place, and it is
+      // distinct from omitting the field: that leaves urgency NULL, which is what the drafting
+      // pass scans for. See migrations/0006.
+      urgency: z.enum(['low', 'medium', 'high', 'unclear']).optional(),
       score: z.number().int().min(0).max(100).optional(),
       followupDate: isoDate.optional(),
       notes: z.string().optional(),
@@ -210,7 +214,9 @@ export function registerEntityRoutes(app: FastifyInstance): void {
       name: z.string().trim().nullable().optional(),
       requirement: z.string().nullable().optional(),
       businessType: z.string().nullable().optional(),
-      urgency: z.enum(['low', 'medium', 'high']).nullable().optional(),
+      // Nullable, and setting it back to null is meaningful: it puts the lead back in front of the
+      // classifier, which is what a partner wants after correcting a wrong requirement.
+      urgency: z.enum(['low', 'medium', 'high', 'unclear']).nullable().optional(),
       score: z.number().int().min(0).max(100).nullable().optional(),
       status: z.enum(['new', 'qualifying', 'converted', 'lost', 'cold_closed']).optional(),
       followupDate: isoDate.nullable().optional(),
@@ -480,6 +486,12 @@ export function registerEntityRoutes(app: FastifyInstance): void {
    *
    * To reject one instead, PATCH it to `status = 'skipped'` — the row stays as evidence of what
    * was proposed, which is the point of keeping it.
+   *
+   * The transaction itself moved to src/domain/approval.ts in Phase 5, because the dashboard's
+   * approval queue does the same thing and a second copy of that conditional write is a second
+   * place for it to go wrong. This caller passes no approver: a bearer token is our own
+   * infrastructure and has no person to name, and `approved_by` stays NULL rather than being
+   * filled with a service account that would read like one in an audit.
    */
   app.post('/v1/messages/:id/approve', async (req, reply) => {
     const params = z.object({ id: uuid }).safeParse(req.params);
@@ -493,41 +505,13 @@ export function registerEntityRoutes(app: FastifyInstance): void {
     }
     const tenantId = tenantOf(req);
 
-    const outcome = await withTenant(tenantId, async (tx) => {
-      const [row] = await tx
-        .select({ id: messages.id, status: messages.status, draftStatus: messages.draftStatus })
-        .from(messages).where(eq(messages.id, params.data.id));
-      if (!row) return { code: 404, payload: { error: 'not found' } };
-      if (row.status !== 'draft') {
-        return {
-          code: 409,
-          payload: { error: `message is ${row.status}, not awaiting approval` },
-        };
-      }
+    const outcome = await withTenant(tenantId, (tx) => approveMessage(
+      tx, params.data.id, new Date(),
+      { ...(body.data.body === undefined ? {} : { body: body.data.body }), approver: null },
+    ));
 
-      const midDraft = row.draftStatus === 'pending' || row.draftStatus === 'drafting';
-      const updated = await tx.update(messages)
-        .set({
-          status: 'queued',
-          deferredUntil: null,
-          ...(midDraft ? {
-            draftStatus: 'skipped',
-            error: 'approved before the drafting pass reached it; the wording a CA read is what '
-              + 'goes out',
-          } : {}),
-          ...(body.data.body === undefined ? {} : { body: body.data.body }),
-        })
-        // Re-checked in the write, so two partners clicking approve at the same moment produce
-        // one queued message and one 409 rather than two of anything.
-        .where(and(eq(messages.id, row.id), eq(messages.status, 'draft')))
-        .returning({ id: messages.id, status: messages.status });
-      if (!updated[0]) {
-        return { code: 409, payload: { error: 'the message was approved by someone else' } };
-      }
-      return { code: 200, payload: { data: updated[0] } };
-    });
-
-    return reply.code(outcome.code).send(outcome.payload);
+    if (!outcome.ok) return reply.code(outcome.code).send({ error: outcome.error });
+    return reply.code(200).send({ data: { id: outcome.id, status: outcome.status } });
   });
 
   // ------------------------------------------------------- state transitions

@@ -95,6 +95,37 @@ const modelReturning = (text: string): FakeModel => {
   return model;
 };
 
+/**
+ * A model that answers each row with a body that is true of *that* row's facts.
+ *
+ * GOOD_BODY names Aug 2026, so handing it back for a reminder about Jul 2026 is a body stating a
+ * month the facts do not — which the guards refuse, correctly and per row. A queue of reminders
+ * about three periods therefore needs three answers, and reading the period back out of the prompt
+ * is what keeps this fake honest about which row it is answering.
+ */
+const modelEchoingFacts = (): FakeModel => {
+  const model: FakeModel = {
+    model: 'fake-model-1',
+    calls: [],
+    async complete(req: CompletionRequest) {
+      model.calls.push(req);
+      const facts = req.messages[1]!.content;
+      const period = /- Period: (.+)/.exec(facts)?.[1] ?? FACTS.period;
+      const due = /- Due date: (.+)/.exec(facts)?.[1] ?? FACTS.dueDate;
+      if (model.duringCall) await model.duringCall();
+      return {
+        text: `This is a reminder that your ${FACTS.filingType} for ${period} must be filed by `
+          + `${due}. Kindly send the purchase and sales registers so we can complete the filing `
+          + 'well before the due date.',
+        model: 'fake-model-1',
+        promptTokens: 200,
+        completionTokens: 60,
+      };
+    },
+  };
+  return model;
+};
+
 const modelFailing = (err: unknown): FakeModel => {
   const model: FakeModel = {
     model: 'fake-model-1',
@@ -243,15 +274,27 @@ describe('the drafting pass', { skip: dbSkip }, () => {
 
     it('drafts a whole queue in one pass, and reports what it spent', async () => {
       await reset('a');
-      await queueReminder('a');
-      await queueReminder('a', { period: 'Jul 2026' });
-      await queueReminder('a', { period: 'Jun 2026' });
+      const queued = [
+        await queueReminder('a'),
+        await queueReminder('a', { period: 'Jul 2026' }),
+        await queueReminder('a', { period: 'Jun 2026' }),
+      ];
 
-      const report = await draftPass(firms.a.runTx, firms.a.id, modelReturning(GOOD_BODY));
+      const model = modelEchoingFacts();
+      const report = await draftPass(firms.a.runTx, firms.a.id, model);
       assert.equal(report.considered, 3);
       assert.equal(report.drafted, 3);
       assert.equal(report.calls, 3);
       assert.equal(report.cap, 200);
+      assert.equal(model.calls.length, 3, 'one call per row, and no row attempted twice');
+
+      // Each row was drafted from its own facts, which is the property that makes a queue safe to
+      // work in one pass: a body true of the row before it is not true of this one.
+      for (const [n, period] of ['Aug 2026', 'Jul 2026', 'Jun 2026'].entries()) {
+        const row = await rowOf('a', queued[n]!.id);
+        assert.equal(row.draftStatus, 'drafted', period);
+        assert.match(row.body!, new RegExp(`for ${period} must be filed`), period);
+      }
     });
   });
 
@@ -366,9 +409,16 @@ describe('the drafting pass', { skip: dbSkip }, () => {
       const queued = await queueReminder('a');
       const before = await rowOf('a', queued.id);
 
-      const report = await draftPass(firms.a.runTx, firms.a.id, modelFailing(rateLimited()));
+      const model = modelFailing(rateLimited());
+      const report = await draftPass(firms.a.runTx, firms.a.id, model);
       assert.equal(report.retried, 1);
       assert.equal(report.failed, 0);
+      // Once, not once per remaining slot in the pass. A row put back to 'pending' is the oldest
+      // pending row again, so a pass that could re-claim it would spend its whole limit — up to a
+      // hundred calls — on one message, and charge the firm for every one the provider timed out
+      // on rather than refused. The retry belongs to the next pass.
+      assert.equal(model.calls.length, 1, 'a rate-limited row must be tried once per pass');
+      assert.equal(report.considered, 1);
 
       const row = await rowOf('a', queued.id);
       assert.equal(row.draftStatus, 'pending');
@@ -579,13 +629,34 @@ describe('the drafting pass', { skip: dbSkip }, () => {
       const [row] = await firms.a.runTx((tx) => tx.select().from(leads)
         .where(eq(leads.id, lead!.id)));
       assert.equal(row!.requirement, 'GST Registration');
-      assert.equal(row!.urgency, 'High');
+      // The model was asked for "High" and the column takes 'high'. That gap is the whole reason
+      // this assertion is against a real database: the type-level enum agreed with itself.
+      assert.equal(row!.urgency, 'high');
+      assert.equal(await callsToday('a'), 1);
+    });
+
+    it('reads an unreadable enquiry once, and does not pay to read it again', async () => {
+      // The other half of 0006. An answer the parser cannot use is 'unclear', which is a word the
+      // column holds — write NULL instead and the lead stays in the scan for ever, re-read once a
+      // pass, at the firm's expense, for the same answer every time.
+      await reset('a');
+      const [lead] = await insertLead('a', { requirement: 'hi, please call me' });
+      const model = modelReturning('I think this is probably about GST.');
+
+      assert.equal((await draftPass(firms.a.runTx, firms.a.id, model)).classified, 1);
+      const [row] = await firms.a.runTx((tx) => tx.select().from(leads)
+        .where(eq(leads.id, lead!.id)));
+      assert.equal(row!.urgency, 'unclear');
+      assert.equal(row!.requirement, 'Unclear');
+
+      assert.equal((await draftPass(firms.a.runTx, firms.a.id, model)).classified, 0);
+      assert.equal(model.calls.length, 1);
       assert.equal(await callsToday('a'), 1);
     });
 
     it('does not reconsider a lead it has already read', async () => {
       await reset('a');
-      await insertLead('a', { requirement: 'GST Registration', urgency: 'High' });
+      await insertLead('a', { requirement: 'GST Registration', urgency: 'high' });
       const model = modelReturning('{"requirement": "Other", "urgency": "Low"}');
       const report = await draftPass(firms.a.runTx, firms.a.id, model);
       assert.equal(report.classified, 0);

@@ -2,7 +2,7 @@
   "name": "ca-backend",
   "version": "0.1.0",
   "private": true,
-  "description": "Phase 1 backend foundation: Postgres, tenancy, credential vault, internal API",
+  "description": "Backend phases 1-4: Postgres, tenancy, credential vault, internal API, email engine, reminder scheduler, AI drafting",
   "type": "module",
   "engines": {
     "node": ">=22.18"

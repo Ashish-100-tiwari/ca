@@ -183,6 +183,13 @@ export const messages = pgTable('messages', {
   promptVersion: text('prompt_version'),
   aiModel: text('ai_model'),
   draftedAt: timestamp('drafted_at', { withTimezone: true }),
+  /**
+   * Phase 5. Who signed off a `draft` reply, and when. NULL for the nine chains that need no
+   * approval; `approved_by` alone goes NULL if the user is ever deleted, and `approved_at`
+   * survives — the fact of approval outlives the identity. See 0008.
+   */
+  approvedBy: uuid('approved_by'),
+  approvedAt: timestamp('approved_at', { withTimezone: true }),
   createdAt,
 });
 
@@ -238,6 +245,45 @@ export const errors = pgTable('errors', {
   payload: jsonb('payload').notNull().default({}),
   occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * Phase 5. A person who logs in, as opposed to one of our own processes.
+ *
+ * `email` is unique product-wide via a `lower(email)` index that has no expression here — see
+ * 0007 for why login has no firm selector. `role` is the professional-liability boundary: only a
+ * partner may approve a message that states a tax position.
+ */
+export const users = pgTable('users', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId,
+  email: text('email').notNull(),
+  passwordHash: text('password_hash').notNull(),
+  name: text('name'),
+  role: text('role').notNull().default('staff'),
+  status: text('status').notNull().default('active'),
+  lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
+  createdAt,
+  updatedAt,
+}, (t) => [unique('users_tenant_id_id_key').on(t.tenantId, t.id)]);
+
+/**
+ * `token_hash` is SHA-256 of the token and the token is never stored. `tenant_id` is
+ * denormalised from `users` so a lookup runs under RLS as `ca_app` instead of needing BYPASSRLS
+ * per request; `created_at` never moves and bounds the absolute lifetime while `expires_at`
+ * slides forward with activity.
+ */
+export const sessions = pgTable('sessions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId,
+  userId: uuid('user_id').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  userAgent: text('user_agent'),
+  ip: text('ip'),
+  createdAt,
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+}, (t) => [unique('sessions_tenant_id_id_key').on(t.tenantId, t.id)]);
 
 export const schemaMigrations = pgTable('schema_migrations', {
   filename: text('filename').primaryKey(),
