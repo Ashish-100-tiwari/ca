@@ -25,8 +25,15 @@ export type ApiResult<T> =
   | { ok: true; status: number; data: T }
   | { ok: false; status: number; error: string; headers: Headers };
 
+/**
+ * PATCH and DELETE are here for the data screens, and they are the reason `SameSite=Lax` on the
+ * session cookie is load-bearing rather than a nicety: an edit is now reachable from a form.
+ * GET is never used for a write anywhere in this tier — see the note on the sign-out form.
+ */
+export type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+
 export type ApiRequest = {
-  method?: 'GET' | 'POST';
+  method?: Method;
   /** The raw `ca_session` value, or undefined for the login route. */
   cookie?: string | undefined;
   body?: unknown;

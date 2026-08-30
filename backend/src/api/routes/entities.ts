@@ -4,7 +4,7 @@
  * Why transitions get their own routes instead of being a plain PATCH: the schema has
  * paired CHECK constraints — `(status = 'received') = (received_at IS NOT NULL)` and the
  * same for invoices — so status and its timestamp must move together or the write is
- * rejected. Rather than making every caller remember that, the pair is set here in one
+ * rejected. Rather than making every caller remember that, the pair is set in one
  * statement. Phase 2's attachment detector and Phase 3's scheduler call these.
  *
  * Four of the routes below send mail rather than only recording a transition, and they are the
@@ -13,23 +13,25 @@
  * clock reaches 9am. Each one goes through `enqueue()` for the same reasons `POST
  * /v1/messages/outbound` does, and each one carries the drafting hold so that `npm run draft` gets
  * its ten minutes to improve the wording first — see src/ai/draft.ts.
+ *
+ * Those four transitions themselves live in src/domain/transitions.ts as of Phase 5, because the
+ * dashboard exposes the same operations under `/app/*` and a second copy of "the thank-you goes
+ * out on the transition only" is a second place for it to go wrong. What is left here is the
+ * request parsing and the status codes.
  */
-import { and, asc, eq, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { withTenant, type Tx } from '../../db/client.ts';
-import { draftHoldForTenant } from '../../ai/draft.ts';
-import { loadAiConfig, type AiConfig } from '../../config.ts';
+import { withTenant } from '../../db/client.ts';
+import { loadAiConfig } from '../../config.ts';
 import {
-  clients, complianceItems, documents, invoices, leads, messages, tenants,
+  clients, complianceItems, documents, invoices, leads, messages,
 } from '../../db/schema.ts';
 import { approveMessage } from '../../domain/approval.ts';
 import { markDocumentReceived } from '../../domain/documents.ts';
-import { alreadyWritten } from '../../email/receive.ts';
-import { enqueue } from '../../email/send.ts';
 import {
-  documentRequestDraft, leadOpenerDraft, paymentThankYouDraft,
-} from '../../schedule/templates.ts';
+  markComplianceFiled, markInvoicePaid, openLead, requestDocument,
+} from '../../domain/transitions.ts';
+import { enqueue } from '../../email/send.ts';
 import { registerCrud } from '../crud.ts';
 import { tenantOf } from '../auth.ts';
 
@@ -55,54 +57,6 @@ export const entityRef = z.string().regex(
   /^(document|invoice|compliance|lead|client):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
   'must look like "document:<uuid>"',
 );
-
-/** What one of the mail-sending routes below did, reported alongside the row it changed. */
-type MailOutcome = { queued: true; id: string } | { queued: false; reason: string };
-
-/**
- * The two facts every message these routes send needs: whose name goes on it, and whether the
- * drafting pass gets a look at it before the queue does.
- *
- * The hold is asked per request here rather than per pass, because that is the granularity a
- * request has. It is two cheap reads and no decryption — this process never holds the master key
- * for AI purposes and never talks to a model.
- */
-async function outboundContext(
-  tx: Tx, tenantId: string, cfg: AiConfig,
-): Promise<{ firmName: string; draftHoldMs: number | null }> {
-  const [tenant] = await tx.select({ firmName: tenants.firmName }).from(tenants)
-    .where(eq(tenants.id, tenantId));
-  if (!tenant) throw new Error(`tenant ${tenantId} is not visible in this transaction`);
-  return {
-    firmName: tenant.firmName,
-    draftHoldMs: await draftHoldForTenant(tx, tenantId, cfg),
-  };
-}
-
-/**
- * The due date that gives a document request its reason — the client's next open filing of the
- * type the document is for.
- *
- * Looked up rather than required in the body because the caller is usually a dashboard button on
- * a document row, which has no due date on it; and returned as null rather than guessed when
- * there is no matching filing, because documentRequestDraft says "for your GST" instead of
- * inventing a deadline. A date in a client-facing message is never synthesised here: it is either
- * a row in compliance_items or it is absent.
- */
-async function nextDueDateFor(
-  tx: Tx, tenantId: string, clientId: string, filingType: string,
-): Promise<string | null> {
-  const [item] = await tx.select({ dueDate: complianceItems.dueDate }).from(complianceItems)
-    .where(and(
-      eq(complianceItems.tenantId, tenantId),
-      eq(complianceItems.clientId, clientId),
-      eq(complianceItems.filingType, filingType),
-      eq(complianceItems.status, 'open'),
-    ))
-    .orderBy(asc(complianceItems.dueDate))
-    .limit(1);
-  return item?.dueDate ?? null;
-}
 
 export function registerEntityRoutes(app: FastifyInstance): void {
   // Read once at registration. Every field has a default, so this cannot fail a boot that would
@@ -311,22 +265,7 @@ export function registerEntityRoutes(app: FastifyInstance): void {
     return reply.code(202).send({ data: { id: result.id }, queued: false, reason: result.reason });
   });
 
-  /**
-   * Ask a client for a document. The first message in a chase, and the one that starts the
-   * thread every follow-up hangs from.
-   *
-   * Two side effects beyond the mail, and both matter more than they look:
-   *
-   *   `entity_ref = document:<id>`  is what makes a reply with an attachment resolvable to *this*
-   *                                document rather than to "something the client sent". That is
-   *                                the whole of Phase 2's receipt detection, and it is why the
-   *                                request is per document instead of one mail listing five.
-   *   `requested_at = now`          is where the follow-up ladder counts from
-   *                                (`documentChase.ts`: `since = lastFollowupAt ?? requestedAt`).
-   *                                The column defaults to row creation, so a document imported in
-   *                                January and requested in March would otherwise be two months
-   *                                overdue for its first follow-up the moment it was asked for.
-   */
+  /** Ask a client for a document. See requestDocument() for what the two side effects are for. */
   app.post('/v1/documents/:id/request', async (req, reply) => {
     const params = z.object({ id: uuid }).safeParse(req.params);
     if (!params.success) return reply.code(400).send({ error: 'id must be a uuid' });
@@ -341,128 +280,21 @@ export function registerEntityRoutes(app: FastifyInstance): void {
     const at = body.data.requestedAt ? new Date(body.data.requestedAt) : new Date();
     const tenantId = tenantOf(req);
 
-    const outcome = await withTenant(tenantId, async (tx) => {
-      const [doc] = await tx.select({
-        id: documents.id,
-        name: documents.name,
-        complianceType: documents.complianceType,
-        clientId: documents.clientId,
-        status: documents.status,
-      }).from(documents).where(eq(documents.id, params.data.id));
-      if (!doc) return { code: 404, payload: { error: 'not found' } };
-      if (doc.status !== 'pending') {
-        return {
-          code: 409,
-          payload: { error: `document is ${doc.status}; there is nothing to request` },
-        };
-      }
-
-      const [client] = await tx.select({ name: clients.name, email: clients.email })
-        .from(clients).where(eq(clients.id, doc.clientId));
-      if (!client) {
-        return { code: 409, payload: { error: 'the document has no client visible to this tenant' } };
-      }
-
-      const ctx = await outboundContext(tx, tenantId, aiCfg);
-      const draft = documentRequestDraft({
-        firmName: ctx.firmName,
-        clientName: client.name,
-        documentName: doc.name,
-        complianceType: doc.complianceType,
-        dueDate: body.data.dueDate !== undefined
-          ? body.data.dueDate
-          : await nextDueDateFor(tx, tenantId, doc.clientId, doc.complianceType),
-      });
-
-      const result = await enqueue(tx, tenantId, {
-        contact: client.email,
-        subject: draft.subject,
-        body: draft.body,
-        entityRef: `document:${doc.id}`,
-        ...(draft.ai === undefined ? {} : { ai: draft.ai }),
-        draftHoldMs: ctx.draftHoldMs,
-      }, at);
-
-      // Only when something is actually going out. A request refused by the rate limit has not
-      // been made, and restarting the ladder from now would silently push the first follow-up
-      // a week out for a message the client never received.
-      if (result.queued) {
-        await tx.update(documents).set({ requestedAt: at }).where(eq(documents.id, doc.id));
-      }
-
-      const mail: MailOutcome = result.queued
-        ? { queued: true, id: result.id }
-        : { queued: false, reason: result.reason };
-      return { code: result.queued ? 201 : 202, payload: { data: { id: doc.id }, mail } };
-    });
-
+    const outcome = await withTenant(tenantId, (tx) => requestDocument(
+      tx, tenantId, params.data.id, at,
+      { ai: aiCfg, ...(body.data.dueDate === undefined ? {} : { dueDate: body.data.dueDate }) },
+    ));
     return reply.code(outcome.code).send(outcome.payload);
   });
 
-  /**
-   * Write to a lead who came in some way other than by email — a website form, a phone call
-   * somebody typed up. The email edition's replacement for Phase 0's WhatsApp opener.
-   *
-   * Once per lead, and 409 rather than a second copy. `lead_opener` and `lead_reply` are the same
-   * acknowledgement arriving by two different doors (see `alreadyWritten`), so a prospect who
-   * fills in the form and then emails the firm gets one of them, not both. Which one they got is
-   * in `messages.draft_kind`.
-   */
+  /** Write to a lead who did not arrive by email. Once per lead — see openLead(). */
   app.post('/v1/leads/:id/opener', async (req, reply) => {
     const params = z.object({ id: uuid }).safeParse(req.params);
     if (!params.success) return reply.code(400).send({ error: 'id must be a uuid' });
     const tenantId = tenantOf(req);
 
-    const outcome = await withTenant(tenantId, async (tx) => {
-      const [lead] = await tx.select({
-        id: leads.id,
-        name: leads.name,
-        email: leads.email,
-        status: leads.status,
-        requirement: leads.requirement,
-        notes: leads.notes,
-      }).from(leads).where(eq(leads.id, params.data.id));
-      if (!lead) return { code: 404, payload: { error: 'not found' } };
-      if (!['new', 'qualifying'].includes(lead.status)) {
-        return { code: 409, payload: { error: `lead is ${lead.status}; not writing to them` } };
-      }
-
-      const entityRef = `lead:${lead.id}`;
-      const written = await alreadyWritten(tx, tenantId, entityRef, ['lead_opener', 'lead_reply']);
-      if (written) {
-        return {
-          code: 409,
-          payload: { error: 'this lead has already been acknowledged', data: { id: written } },
-        };
-      }
-
-      // The lead's own words, in the order classify.ts reads them, and bounded for the same
-      // reason: this string ends up in a prompt sent to a third party.
-      const enquiry = [lead.notes ?? '', lead.requirement ?? '']
-        .filter((p) => p.trim() !== '').join('\n\n').slice(0, 4000);
-
-      const ctx = await outboundContext(tx, tenantId, aiCfg);
-      const draft = leadOpenerDraft({
-        firmName: ctx.firmName, leadName: lead.name, enquiry,
-      });
-      const result = await enqueue(tx, tenantId, {
-        contact: lead.email,
-        subject: draft.subject,
-        body: draft.body,
-        entityRef,
-        // No `ai` when the lead told us nothing: there is nothing for the model to work from, and
-        // omitting it also declines the hold, so the opener goes out on the next pass. A row with
-        // an unvalidatable `draft_input` would sit in the drafting index instead.
-        ...(draft.ai === undefined || enquiry === '' ? {} : { ai: draft.ai }),
-        draftHoldMs: ctx.draftHoldMs,
-      });
-
-      const mail: MailOutcome = result.queued
-        ? { queued: true, id: result.id }
-        : { queued: false, reason: result.reason };
-      return { code: result.queued ? 201 : 202, payload: { data: { id: lead.id }, mail } };
-    });
-
+    const outcome = await withTenant(tenantId, (tx) =>
+      openLead(tx, tenantId, params.data.id, { ai: aiCfg }));
     return reply.code(outcome.code).send(outcome.payload);
   });
 
@@ -545,18 +377,7 @@ export function registerEntityRoutes(app: FastifyInstance): void {
     return reply.send({ data: result.row, alreadyReceived: result.alreadyReceived });
   });
 
-  /**
-   * Record an invoice as paid, and thank the client for it.
-   *
-   * The acknowledgement is sent only on the transition, never on a repeat call: the `WHERE status
-   * = 'unpaid'` on the update is what makes that true, and a second call finds nothing to update
-   * and reports `thankYou: null`. Two "we have received your payment" emails for one payment is
-   * worse than none, because the client starts wondering whether they paid twice.
-   *
-   * It threads under `invoice:<id>`, so it lands in the same conversation as the five reminders
-   * that preceded it. That is deliberate — it is the message that closes the thread the firm has
-   * been chasing in, and it reads as an answer rather than as a fresh piece of correspondence.
-   */
+  /** Record an invoice as paid, and thank the client for it. See markInvoicePaid(). */
   app.post('/v1/invoices/:id/paid', async (req, reply) => {
     const params = z.object({ id: uuid }).safeParse(req.params);
     if (!params.success) return reply.code(400).send({ error: 'id must be a uuid' });
@@ -571,56 +392,10 @@ export function registerEntityRoutes(app: FastifyInstance): void {
     const at = body.data.paidAt ? new Date(body.data.paidAt) : new Date();
     const tenantId = tenantOf(req);
 
-    const outcome = await withTenant(tenantId, async (tx) => {
-      const updated = await tx.update(invoices)
-        .set({ status: 'paid', paidAt: at, escalated: false })
-        .where(and(eq(invoices.id, params.data.id), eq(invoices.status, 'unpaid')))
-        .returning();
-
-      const invoice = updated[0];
-      if (!invoice) {
-        const current = await tx.select().from(invoices)
-          .where(eq(invoices.id, params.data.id)).limit(1);
-        return { row: current[0] ?? null, thankYou: null as MailOutcome | null };
-      }
-      if (body.data.notify === false) {
-        return { row: invoice, thankYou: null as MailOutcome | null };
-      }
-
-      const [client] = await tx.select({ name: clients.name, email: clients.email })
-        .from(clients).where(eq(clients.id, invoice.clientId));
-      if (!client) {
-        // The invoice is paid either way; that fact does not depend on our being able to write.
-        return {
-          row: invoice,
-          thankYou: { queued: false, reason: 'no client visible to this tenant' } as MailOutcome,
-        };
-      }
-
-      const ctx = await outboundContext(tx, tenantId, aiCfg);
-      const draft = paymentThankYouDraft({
-        firmName: ctx.firmName,
-        clientName: client.name,
-        invoiceRef: invoice.invoiceRef,
-        amount: invoice.amount,
-        currency: invoice.currency,
-      });
-      const result = await enqueue(tx, tenantId, {
-        contact: client.email,
-        subject: draft.subject,
-        body: draft.body,
-        entityRef: `invoice:${invoice.id}`,
-        ...(draft.ai === undefined ? {} : { ai: draft.ai }),
-        draftHoldMs: ctx.draftHoldMs,
-      }, at);
-
-      return {
-        row: invoice,
-        thankYou: (result.queued
-          ? { queued: true, id: result.id }
-          : { queued: false, reason: result.reason }) as MailOutcome,
-      };
-    });
+    const outcome = await withTenant(tenantId, (tx) => markInvoicePaid(
+      tx, tenantId, params.data.id, at,
+      { notify: body.data.notify !== false, ai: aiCfg },
+    ));
 
     if (!outcome.row) return reply.code(404).send({ error: 'not found' });
     return reply.send({ data: outcome.row, thankYou: outcome.thankYou });
@@ -630,16 +405,8 @@ export function registerEntityRoutes(app: FastifyInstance): void {
     const params = z.object({ id: uuid }).safeParse(req.params);
     if (!params.success) return reply.code(400).send({ error: 'id must be a uuid' });
 
-    const row = await withTenant(tenantOf(req), async (tx) => {
-      const updated = await tx.update(complianceItems)
-        .set({ status: 'filed', filedAt: sql`now()` })
-        .where(and(eq(complianceItems.id, params.data.id), eq(complianceItems.status, 'open')))
-        .returning();
-      if (updated[0]) return updated[0];
-      const current = await tx.select().from(complianceItems)
-        .where(eq(complianceItems.id, params.data.id)).limit(1);
-      return current[0] ?? null;
-    });
+    const row = await withTenant(tenantOf(req), (tx) =>
+      markComplianceFiled(tx, params.data.id, new Date()));
 
     if (!row) return reply.code(404).send({ error: 'not found' });
     return reply.send({ data: row });

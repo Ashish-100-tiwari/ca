@@ -25,8 +25,13 @@ const isPgError = (e: unknown): e is PgError =>
  *
  * The chain is walked with a depth bound rather than followed to the end, because a
  * `cause` cycle would otherwise hang the error handler.
+ *
+ * Exported because a handful of callers need the SQLSTATE itself rather than the HTTP mapping
+ * below: the same code means different things in different directions. A 23503 on an insert is
+ * "you named a row that does not exist"; on a delete it is "rows still point at this one", which is
+ * a 409 about the rows that *do* exist. See the DELETE handlers in routes/appTables.ts.
  */
-function findPgError(err: unknown, depth = 4): PgError | null {
+export function findPgError(err: unknown, depth = 4): PgError | null {
   let current = err;
   for (let i = 0; i < depth && current; i += 1) {
     if (isPgError(current)) return current;

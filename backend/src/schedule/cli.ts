@@ -178,13 +178,16 @@ async function runTenant(row: TenantRow, args: Args, cfg: AiConfig): Promise<{ f
         ...(args.dryRun ? { log: (line: string) => console.log(line) } : {}),
         ...(args.limit === undefined ? {} : { limit: args.limit }),
       });
-      console.log('  %-11s %s', slot.name, reportLine(report));
+      // padEnd, not a '%-11s' width in the format string — see the note in importer/cli.ts:
+      // console.log delegates to util.format, which has no printf widths, so the specifier prints
+      // literally and every argument after it shifts one place left.
+      console.log('  %s %s', slot.name.padEnd(11), reportLine(report));
       // Entity-level failures are already counted inside the report; surfacing them as a tenant
       // failure is what makes cron's non-zero exit mean "somebody look at this".
       if (report.failed > 0 || report.truncated) failed = true;
     } catch (err) {
       failed = true;
-      console.error('  %-11s FAILED: %s', slot.name, (err as Error).message);
+      console.error('  %s FAILED: %s', slot.name.padEnd(11), (err as Error).message);
     }
   }
   return { failed };

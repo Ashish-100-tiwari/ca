@@ -86,3 +86,117 @@ export const kindLabel = (kind: string | null): string =>
  */
 export const needsAttention = (draftStatus: string | null): boolean =>
   draftStatus !== null && draftStatus !== 'drafted';
+
+/* ------------------------------------------------------------- the data screens */
+
+/**
+ * "18 Mar 2026" from a `YYYY-MM-DD` column, with no timezone conversion anywhere in it.
+ *
+ * A due date is a date, not an instant, and this is the one place that has to be said out loud:
+ * `new Date('2026-03-18')` parses as midnight **UTC**, so rendering it in Asia/Kolkata is still the
+ * 18th, but rendering it in America/New_York is the 17th — a filing deadline shown a day early, from
+ * code that looks like it is being careful about timezones. So the string is split and named, and
+ * nothing here constructs a Date at all.
+ */
+const MONTHS = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+] as const;
+
+export function day(date: string | null): string {
+  if (!date) return '—';
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!parts) return date;
+  const month = MONTHS[Number(parts[2]) - 1];
+  if (!month) return date;
+  return `${parts[3]} ${month} ${parts[1]}`;
+}
+
+/**
+ * Whole days from `today` to `date`, both `YYYY-MM-DD`. Negative when the date has passed.
+ *
+ * Both are parsed as UTC midnight, which is exactly right here: the offsets cancel, so the answer
+ * is the number of calendar days between two labelled days and never off by one at a boundary.
+ * `today` comes from the backend — Postgres computed it in the *firm's* timezone — so this agrees
+ * with what the scheduler thinks the date is.
+ */
+export function daysBetween(today: string, date: string): number | null {
+  const from = Date.parse(`${today}T00:00:00Z`);
+  const to = Date.parse(`${date}T00:00:00Z`);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
+  return Math.round((to - from) / 86_400_000);
+}
+
+/** "in 3 days" · "today" · "9 days ago". The phrase a partner reads next to a deadline. */
+export function whenDue(today: string, date: string | null): string {
+  if (!date) return '';
+  const days = daysBetween(today, date);
+  if (days === null) return '';
+  if (days === 0) return 'today';
+  if (days === 1) return 'tomorrow';
+  if (days === -1) return 'yesterday';
+  return days > 0 ? `in ${days} days` : `${-days} days ago`;
+}
+
+/**
+ * Money, in its own currency and grouped the way the reader expects.
+ *
+ * The amount arrives as a decimal string from numeric(14,2) and is handed to Intl as one: a float
+ * round-trip is the classic way ₹0.05 becomes a discrepancy in a reminder, and the backend went to
+ * some trouble to keep it a string all the way from the API. `Intl` is given the string via
+ * `Number` only for grouping, which is safe at these magnitudes (< 2^53 paise), and the currency
+ * decides the digit grouping — Indian lakh/crore grouping for INR, thousands for USD.
+ */
+export function money(amount: string, currency: string): string {
+  const value = Number(amount);
+  if (!Number.isFinite(value)) return `${amount} ${currency}`;
+  try {
+    return new Intl.NumberFormat('en-IN', {
+      style: 'currency', currency, currencyDisplay: 'narrowSymbol',
+      minimumFractionDigits: 2, maximumFractionDigits: 2,
+    }).format(value);
+  } catch {
+    // An unknown three-letter code throws rather than degrading, and a bad row must not blank the
+    // page. The number with its code beside it is unambiguous, which is the right failure.
+    return `${value.toFixed(2)} ${currency}`;
+  }
+}
+
+/**
+ * A status in words, and which colour it earns.
+ *
+ * The label map is per entity because the same word means different things: a `pending` document is
+ * being chased and a `pending` anything else is not in this product. `tone` drives the tag's colour
+ * and is never the only signal — the word is always there too, because colour alone is not
+ * information to every reader.
+ */
+export type Tone = 'good' | 'warn' | 'bad' | 'plain';
+
+const STATUS: Record<string, { label: string; tone: Tone }> = {
+  active: { label: 'Active', tone: 'good' },
+  inactive: { label: 'Inactive', tone: 'plain' },
+  open: { label: 'Open', tone: 'warn' },
+  filed: { label: 'Filed', tone: 'good' },
+  waived: { label: 'Waived', tone: 'plain' },
+  pending: { label: 'Pending', tone: 'warn' },
+  stalled: { label: 'Stalled', tone: 'bad' },
+  received: { label: 'Received', tone: 'good' },
+  cancelled: { label: 'Cancelled', tone: 'plain' },
+  unpaid: { label: 'Unpaid', tone: 'warn' },
+  paid: { label: 'Paid', tone: 'good' },
+  written_off: { label: 'Written off', tone: 'plain' },
+  new: { label: 'New', tone: 'warn' },
+  qualifying: { label: 'Qualifying', tone: 'warn' },
+  converted: { label: 'Converted', tone: 'good' },
+  lost: { label: 'Lost', tone: 'plain' },
+  cold_closed: { label: 'No answer', tone: 'plain' },
+  // Message statuses, on the activity list.
+  queued: { label: 'Queued', tone: 'warn' },
+  sent: { label: 'Sent', tone: 'good' },
+  failed: { label: 'Failed', tone: 'bad' },
+  skipped: { label: 'Not sent', tone: 'plain' },
+  draft: { label: 'Awaiting approval', tone: 'warn' },
+};
+
+/** An unknown status shows its raw value rather than "Unknown": that is how a new one is noticed. */
+export const statusOf = (status: string): { label: string; tone: Tone } =>
+  STATUS[status] ?? { label: status, tone: 'plain' };

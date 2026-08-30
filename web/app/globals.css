@@ -2,29 +2,117 @@
  * Hand-written CSS, no framework.
  *
  * Not asceticism: a utility framework is a build-time dependency, a config file and a class
- * vocabulary, and this dashboard is four screens. System fonts for the same reason — a webfont is
- * a request that blocks text on a connection we do not control, and an approval queue is read, not
- * admired.
+ * vocabulary, and this dashboard is a couple of dozen screens built from about ten shapes. System
+ * fonts for the same reason — a webfont is a request that blocks text on a connection we do not
+ * control, and a work queue is read, not admired.
  *
- * Colours are chosen for contrast at a glance rather than for a palette. The only one that carries
- * meaning is the amber on a draft that failed to generate: those rows still need a decision and are
- * the easiest thing in the queue to skim past.
+ * Everything visual is a token. Nothing below the `:root` block names a colour directly, which is
+ * what makes the dark scheme thirty lines instead of a second stylesheet, and what makes "the amber
+ * is too loud" a one-line change rather than a search.
+ *
+ * Three tones carry meaning and they are the same three everywhere: amber is "this needs a person",
+ * red is "this is late or it failed", green is "this is done". They are reached through the `.tone-*`
+ * classes, so `lib/format.ts` decides what a status means and this file only decides what that looks
+ * like.
  */
 
 :root {
-  --ink: #16202b;
-  --ink-soft: #5a6b7c;
-  --line: #dfe5ea;
-  --page: #f6f8fa;
+  color-scheme: light;
+
+  /* Ink. Three weights: the text, the label beside it, the aside under it. */
+  --ink: #101828;
+  --ink-mid: #475467;
+  /* Not lighter than this. `--ink-soft` is the colour of half the words on a list screen — the client
+   * reference beside a name, a table header, the note under a figure — and it has to clear 4.5:1 on
+   * the palest surface it is ever used on, which is the hovered table row and not white. */
+  --ink-soft: #5f6c81;
+
+  /* Surfaces, back to front: the page, a card on it, a card being hovered. */
+  --page: #f4f6fa;
   --card: #ffffff;
-  --accent: #1c4f8b;
+  --raise: #f2f6fc;
+  --sunken: #f8fafc;
+
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
+
+  /* Navy rather than a bright blue. It sits beside amber and red all day without competing. */
+  --accent: #17457e;
+  --accent-hover: #0f3462;
   --accent-ink: #ffffff;
-  --warn-bg: #fff6e5;
-  --warn-line: #e8c583;
-  --warn-ink: #7a4f00;
-  --bad: #a3271f;
-  --good: #1f6b3a;
-  --radius: 6px;
+  --accent-soft: #eaf1fa;
+  --link: #17457e;
+  --ring: rgba(23, 69, 126, 0.16);
+
+  --good: #0f7a44;
+  --good-bg: #eaf7ef;
+  --good-line: #a8d9bd;
+
+  --warn: #8a5200;
+  --warn-bg: #fff7e8;
+  --warn-line: #e9c887;
+
+  --bad: #9b2019;
+  --bad-bg: #fdf1f0;
+  --bad-line: #e6b3ae;
+
+  --radius: 10px;
+  --radius-sm: 7px;
+
+  /* Two steps only. A card at rest, and a thing that has come off the page. */
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, 0.05), 0 1px 3px rgba(16, 24, 40, 0.04);
+  --shadow-2: 0 6px 18px rgba(16, 24, 40, 0.09), 0 2px 5px rgba(16, 24, 40, 0.05);
+
+  --side-w: 15.5rem;
+  --shell-w: 66rem;
+}
+
+/*
+ * The dark scheme follows the operating system and is not switchable in the product. A toggle needs
+ * somewhere to remember the answer — a cookie read in the layout, or client JavaScript that flashes
+ * the wrong theme first — and neither is worth it while the OS already knows.
+ *
+ * The tones are re-mixed rather than dimmed. `#fff7e8` on a dark page is a lamp, so amber becomes a
+ * dark wash with a light ink on it; the meaning survives, the glare does not.
+ */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --ink: #e7edf6;
+    --ink-mid: #a8b6c9;
+    --ink-soft: #8494a9;
+
+    --page: #0d1219;
+    --card: #151d29;
+    --raise: #1d2836;
+    --sunken: #111925;
+
+    --line: #26313f;
+    --line-strong: #38465a;
+
+    --accent: #2e63a8;
+    --accent-hover: #3772bd;
+    --accent-ink: #ffffff;
+    --accent-soft: #17263c;
+    --link: #8fb6ee;
+    --ring: rgba(94, 148, 220, 0.28);
+
+    --good: #6cd39a;
+    --good-bg: #10281d;
+    --good-line: #245c3d;
+
+    --warn: #e5b96a;
+    --warn-bg: #2a2113;
+    --warn-line: #5c4520;
+
+    --bad: #f09a92;
+    --bad-bg: #2c1715;
+    --bad-line: #6b2e28;
+
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.45);
+  }
 }
 
 * { box-sizing: border-box; }
@@ -36,39 +124,224 @@ html, body {
   color: var(--ink);
   font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-a { color: var(--accent); }
+a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 2px; }
 a:hover { text-decoration: none; }
 
-/* ------------------------------------------------------------------ layout */
+/* One rule for every focus ring in the product. `:focus-visible` rather than `:focus` so a mouse
+ * click does not leave a ring behind, while a keyboard always gets one. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
 
-.shell { max-width: 60rem; margin: 0 auto; padding: 0 1rem 4rem; }
+/* --------------------------------------------------------------- the app shell */
 
-.topbar {
+/*
+ * A sidebar, not a top strip. Nine sections in a row across the top either wrap to two lines or
+ * scroll out of sight; down the left they are all visible at once, always in the same place, and the
+ * page keeps its full height for the work. Below 62rem it becomes a header — see the media query at
+ * the end of this section.
+ */
+.app {
+  display: grid;
+  grid-template-columns: var(--side-w) minmax(0, 1fr);
+  min-height: 100dvh;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  background: var(--card);
+  border-right: 1px solid var(--line);
+  padding: 0.9rem 0.7rem 0.7rem;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+}
+
+/* The firm's name, and the one place the product says what it is. */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 0.45rem 0.75rem;
+  text-decoration: none;
+  color: inherit;
+  min-width: 0;
+}
+.brand-mark {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+  font-size: 0.82rem;
+  letter-spacing: 0.02em;
+}
+.brand-text { display: flex; flex-direction: column; min-width: 0; }
+.brand-name {
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.brand-sub { color: var(--ink-soft); font-size: 0.76rem; }
+
+.side-nav { display: flex; flex-direction: column; gap: 0.1rem; overflow-y: auto; }
+.side-nav a {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.55rem;
+  border-radius: var(--radius-sm);
+  color: var(--ink-mid);
+  text-decoration: none;
+  font-size: 0.92rem;
+  font-weight: 550;
+  white-space: nowrap;
+  transition: background-color 0.12s, color 0.12s;
+}
+.side-nav a:hover { background: var(--raise); color: var(--ink); }
+/* The current section, marked twice: the fill for whoever can see it, `aria-current` for whoever
+ * cannot. */
+/* `--link` and not `--accent`: the accent is a fill colour and stays dark in both schemes, which on
+ * the dark scheme's `--accent-soft` would be navy on navy. `--link` is the token that is defined as
+ * "accent, readable as text". */
+.side-nav a[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--link);
+  font-weight: 650;
+}
+.side-nav svg { flex: 0 0 auto; opacity: 0.85; }
+.side-nav a[aria-current="page"] svg { opacity: 1; }
+
+/* Pinned to the bottom by the auto margin, which is what `flex-direction: column` gives for free. */
+.side-foot {
+  margin-top: auto;
+  border-top: 1px solid var(--line);
+  padding: 0.7rem 0.55rem 0.2rem;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem 1rem;
+  gap: 0.15rem 0.6rem;
   align-items: baseline;
   justify-content: space-between;
-  border-bottom: 1px solid var(--line);
-  background: var(--card);
-  padding: 0.85rem 1rem;
-  margin-bottom: 1.5rem;
 }
-.topbar .brand { font-weight: 650; letter-spacing: -0.01em; }
-.topbar .who { color: var(--ink-soft); font-size: 0.9rem; }
-.topbar form { display: inline; }
+.who { display: flex; flex-direction: column; min-width: 0; font-size: 0.86rem; }
+.who-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.who-role { color: var(--ink-soft); font-size: 0.78rem; text-transform: capitalize; }
+.side-foot form { display: inline; }
 
-h1 { font-size: 1.4rem; margin: 0 0 0.35rem; letter-spacing: -0.01em; }
-h2 { font-size: 1.05rem; margin: 1.75rem 0 0.6rem; }
-.sub { color: var(--ink-soft); margin: 0 0 1.25rem; font-size: 0.92rem; }
+.main { min-width: 0; }
+.shell { max-width: var(--shell-w); margin: 0 auto; padding: 2rem 1.5rem 5rem; }
+
+/*
+ * Narrow: the sidebar unwraps into a header. Brand and user on the first line, the sections
+ * scrolling sideways under them — nine of them stacked would take a third of a phone screen before
+ * any work was visible.
+ */
+@media (max-width: 62rem) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .side {
+    position: static;
+    height: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 0.75rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 0.6rem 1rem 0;
+  }
+  .brand { padding: 0 0 0.6rem; }
+  .side-foot {
+    order: 2;
+    margin: 0 0 0.6rem auto;
+    border-top: 0;
+    padding: 0;
+    flex-direction: row;
+    gap: 0.75rem;
+    align-items: center;
+  }
+  .who { flex-direction: row; gap: 0.4rem; align-items: baseline; }
+  .side-nav {
+    order: 3;
+    flex: 1 0 100%;
+    flex-direction: row;
+    gap: 0.15rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: 0 -1rem;
+    padding: 0 1rem;
+    border-top: 1px solid var(--line);
+  }
+  .side-nav::-webkit-scrollbar { display: none; }
+  .side-nav a {
+    border-radius: 0;
+    padding: 0.6rem 0.5rem;
+    border-bottom: 2px solid transparent;
+  }
+  .side-nav a[aria-current="page"] {
+    background: transparent;
+    border-bottom-color: var(--accent);
+  }
+  .shell { padding: 1.35rem 1rem 4rem; }
+}
+
+/* --------------------------------------------------------------- page headings */
+
+h1 {
+  font-size: 1.55rem;
+  line-height: 1.25;
+  margin: 0 0 0.35rem;
+  letter-spacing: -0.02em;
+}
+
+/* A small capitalised label rather than a second heading. These are all short — "Details",
+ * "Emails", "Danger" — and read as the divisions of one page instead of as a page of their own. */
+h2 {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--ink-soft);
+  margin: 2rem 0 0.7rem;
+}
+
+/* The one section label that is not grey. Everything under it deletes something, and a heading the
+ * same colour as "Details" is a heading that gets skimmed past on the way to the button. */
+h2.danger-head { color: var(--bad); }
+
+.sub { color: var(--ink-mid); margin: 0 0 1.5rem; font-size: 0.93rem; }
+h2 + .sub { margin-top: -0.2rem; }
+/* The page's own strapline already spaces itself; a second gap under it before the first section
+ * label leaves the top of every screen looking unfinished. */
+.sub + h2 { margin-top: 0.25rem; }
+
+/* ---------------------------------------------------------------------- cards */
 
 .card {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 1rem 1.1rem;
+  box-shadow: var(--shadow-1);
+  padding: 1.1rem 1.2rem;
   margin-bottom: 1rem;
 }
 
@@ -79,37 +352,54 @@ h2 { font-size: 1.05rem; margin: 1.75rem 0 0.6rem; }
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
+  box-shadow: var(--shadow-1);
   margin-bottom: 0.6rem;
+  transition: box-shadow 0.14s, border-color 0.14s;
 }
+.queue li:hover { box-shadow: var(--shadow-2); border-color: var(--line-strong); }
 .queue a {
   display: block;
-  padding: 0.8rem 1rem;
+  padding: 0.85rem 1.1rem;
   text-decoration: none;
   color: inherit;
+  border-radius: var(--radius);
 }
-.queue a:hover { background: #f0f5fa; }
 .queue .subject { font-weight: 600; }
 .queue .meta { color: var(--ink-soft); font-size: 0.86rem; margin-top: 0.2rem; }
 
 /* A draft whose model call failed. The template wording is in the body and it still needs a
  * human — so it is marked, not hidden. */
 .queue li.attention { border-color: var(--warn-line); background: var(--warn-bg); }
-.queue li.attention a:hover { background: #fdf0d8; }
 
+/* ----------------------------------------------------------------- status tags */
+
+/* A dot and a word. The dot is what makes a column of forty rows skimmable; the word is what makes
+ * the screen readable without colour at all. */
 .tag {
-  display: inline-block;
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  font-size: 0.78rem;
+  font-weight: 600;
   border: 1px solid var(--line);
   border-radius: 999px;
-  padding: 0.05rem 0.5rem;
-  color: var(--ink-soft);
-  background: var(--page);
+  padding: 0.1rem 0.55rem 0.1rem 0.5rem;
+  color: var(--ink-mid);
+  background: var(--sunken);
   margin-right: 0.35rem;
+  white-space: nowrap;
   vertical-align: 1px;
 }
-.tag.attention { border-color: var(--warn-line); color: var(--warn-ink); background: transparent; }
+.tag::before {
+  content: "";
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: currentColor;
+  flex: 0 0 auto;
+  opacity: 0.9;
+}
+.tag.attention { border-color: var(--warn-line); color: var(--warn); background: transparent; }
 
 /* ------------------------------------------------------------------- thread */
 
@@ -121,83 +411,451 @@ h2 { font-size: 1.05rem; margin: 1.75rem 0 0.6rem; }
 }
 .thread li.inbound { border-left-color: var(--accent); }
 .thread .who { font-size: 0.86rem; color: var(--ink-soft); margin-bottom: 0.25rem; }
+
+/* Monospace, and wrapped rather than scrolled: this is what somebody outside the firm actually
+ * wrote, and a line of it disappearing off the right edge is a line nobody reads. */
 .body-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.88rem;
+  font-size: 0.87rem;
+  line-height: 1.6;
   margin: 0;
 }
 
 /* -------------------------------------------------------------------- forms */
 
-label { display: block; font-weight: 600; font-size: 0.9rem; margin-bottom: 0.3rem; }
+label { display: block; font-weight: 600; font-size: 0.89rem; margin-bottom: 0.35rem; }
 .hint { font-weight: 400; color: var(--ink-soft); font-size: 0.85rem; }
 
-input[type="email"], input[type="password"], input[type="text"], textarea {
+input[type="email"], input[type="password"], input[type="text"], input[type="search"],
+input[type="tel"], input[type="date"], input[type="number"], select, textarea {
   width: 100%;
   font: inherit;
   color: inherit;
   background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.65rem;
+  box-shadow: var(--shadow-1);
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+input::placeholder { color: var(--ink-soft); }
+
+/* Left alone otherwise: the native select is keyboard-navigable, screen-reader-correct and opens
+ * a real picker on a phone. Restyling it means rebuilding all three. */
+select {
+  appearance: none;
+  padding-right: 1.9rem;
+  background-image: linear-gradient(45deg, transparent 50%, var(--ink-soft) 50%),
+                    linear-gradient(135deg, var(--ink-soft) 50%, transparent 50%);
+  background-position: right 0.95rem center, right 0.65rem center;
+  background-size: 0.3rem 0.3rem, 0.3rem 0.3rem;
+  background-repeat: no-repeat;
 }
 textarea {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.9rem;
-  line-height: 1.5;
+  font-size: 0.89rem;
+  line-height: 1.55;
   resize: vertical;
 }
-input:focus, textarea:focus, button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+
+/* The glow, not just the ring: on a form of eight fields the outline alone is easy to lose. */
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--ring);
 }
 
-.field { margin-bottom: 0.9rem; }
+.field { margin-bottom: 1rem; }
+
+/* ------------------------------------------------------------------ buttons */
 
 button {
   font: inherit;
   font-weight: 600;
-  border-radius: var(--radius);
-  border: 1px solid var(--line);
+  font-size: 0.94rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
   background: var(--card);
   color: var(--ink);
-  padding: 0.45rem 0.9rem;
+  padding: 0.48rem 0.9rem;
   cursor: pointer;
+  box-shadow: var(--shadow-1);
+  transition: background-color 0.12s, border-color 0.12s, box-shadow 0.12s, transform 0.06s;
 }
-button:hover:not(:disabled) { background: #eef3f8; }
-button[disabled] { opacity: 0.55; cursor: progress; }
+button:hover:not(:disabled) { background: var(--raise); border-color: var(--line-strong); }
+/* A pixel of travel. Not decoration: on a touchscreen with no hover state it is the only
+ * acknowledgement that the press registered. */
+button:active:not(:disabled) { transform: translateY(1px); box-shadow: none; }
+button[disabled] { opacity: 0.55; cursor: progress; box-shadow: none; }
 
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-button.primary:hover:not(:disabled) { background: #17416f; }
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+
 button.link {
-  border: 0; background: none; padding: 0; color: var(--accent);
-  text-decoration: underline; font-weight: 400;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  font-weight: 500;
+  font-size: inherit;
+  box-shadow: none;
 }
+button.link:hover:not(:disabled) { background: none; text-decoration: none; }
+button.link:active:not(:disabled) { transform: none; }
 
-.actions { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-top: 0.9rem; }
+/* A link that has a button's job — "Add a client", "Cancel". Styled as a button because that is
+ * what it does, kept an <a> because it navigates. */
+.button-link {
+  display: inline-block;
+  font-weight: 600;
+  font-size: 0.94rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--link);
+  padding: 0.48rem 0.9rem;
+  text-decoration: none;
+  box-shadow: var(--shadow-1);
+  transition: background-color 0.12s, border-color 0.12s;
+}
+.button-link:hover { background: var(--raise); }
+
+.actions { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-top: 1rem; }
 
 /* ------------------------------------------------------------------ notices */
 
-.error, .notice {
-  border-radius: var(--radius);
-  padding: 0.6rem 0.8rem;
+.error, .notice, .saved {
+  border-radius: var(--radius-sm);
+  padding: 0.65rem 0.85rem;
   margin-bottom: 1rem;
   font-size: 0.92rem;
   border: 1px solid;
 }
-.error { border-color: #e3b5b1; background: #fdf1f0; color: var(--bad); }
-.notice { border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn-ink); }
+.error { border-color: var(--bad-line); background: var(--bad-bg); color: var(--bad); }
+.notice { border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn); }
+.saved { border-color: var(--good-line); background: var(--good-bg); color: var(--good); }
 
-.empty { color: var(--ink-soft); padding: 2rem 0; text-align: center; }
+/* Dashed, because an empty list is a state and not a failure — it should read as a space where rows
+ * would be, not as a card with nothing in it. */
+.empty {
+  color: var(--ink-soft);
+  padding: 2.5rem 1rem;
+  text-align: center;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--card);
+  margin: 0 0 1rem;
+}
 
 /* --------------------------------------------------------------- login page */
 
 .login {
-  max-width: 22rem;
-  margin: 4rem auto;
-  padding: 0 1rem;
+  max-width: 23rem;
+  margin: 0 auto;
+  padding: 4.5rem 1rem 3rem;
 }
-.login h1 { margin-bottom: 1.25rem; }
-.login button { width: 100%; }
+.login .brand { justify-content: center; padding: 0 0 1.5rem; }
+.login-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-2);
+  padding: 1.5rem 1.4rem 1.6rem;
+}
+.login h1 { font-size: 1.2rem; margin-bottom: 0.25rem; }
+.login .sub { margin-bottom: 1.4rem; }
+.login button[type="submit"] { width: 100%; margin-top: 0.3rem; }
+.login-foot { color: var(--ink-soft); font-size: 0.83rem; text-align: center; margin: 1.25rem 0 0; }
+
+/* --------------------------------------------------------------------- tiles */
+
+/* The overview's counts. `auto-fit` rather than a fixed column count so the same markup is one
+ * column on a phone and three on a laptop with no media query to keep in step. */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 0.8rem;
+  margin-bottom: 1.75rem;
+}
+.tile {
+  display: block;
+  position: relative;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-1);
+  padding: 0.95rem 1rem 1rem;
+  text-decoration: none;
+  color: inherit;
+  overflow: hidden;
+  transition: box-shadow 0.14s, border-color 0.14s, transform 0.14s;
+}
+/* The tone is a bar across the top rather than a thick left border: it keeps the text of every tile
+ * on the same left edge, so six of them read as a row of figures instead of a ragged column. */
+.tile::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--line-strong);
+}
+.tile:hover {
+  box-shadow: var(--shadow-2);
+  border-color: var(--line-strong);
+  transform: translateY(-1px);
+}
+.tile-n {
+  display: block;
+  font-size: 1.85rem;
+  font-weight: 680;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 0.1rem;
+}
+.tile-label { display: block; font-weight: 600; font-size: 0.93rem; }
+.tile-note {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  margin-top: 0.25rem;
+}
+
+/* --------------------------------------------------------------------- tones */
+
+/* One vocabulary, three shapes. On a tile the tone colours the top bar and the number; on a tag it
+ * colours the dot, the text and the border; on a queue row it colours the edge. Adding a status
+ * means adding it to STATUS in lib/format.ts — nothing here needs to change. */
+.tile.tone-good::before { background: var(--good); }
+.tile.tone-warn::before { background: var(--warn-line); }
+.tile.tone-bad::before  { background: var(--bad); }
+.tile.tone-plain::before { background: var(--line-strong); }
+.tone-good > .tile-n { color: var(--good); }
+.tone-warn > .tile-n { color: var(--warn); }
+.tone-bad  > .tile-n { color: var(--bad); }
+
+.tag.tone-good { border-color: var(--good-line); color: var(--good); background: var(--good-bg); }
+.tag.tone-warn { border-color: var(--warn-line); color: var(--warn); background: var(--warn-bg); }
+.tag.tone-bad  { border-color: var(--bad-line); color: var(--bad); background: var(--bad-bg); }
+.tag.tone-plain { /* the base .tag, said explicitly so a plain status is not a missing style */ }
+
+/* -------------------------------------------------------------------- tables */
+
+/* The wrapper is what scrolls, not the page. A table wider than the phone would otherwise push the
+ * whole layout sideways and take the nav and the heading with it. */
+.table-wrap {
+  overflow-x: auto;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-1);
+  margin-bottom: 1rem;
+}
+table.grid {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+table.grid th, table.grid td {
+  text-align: left;
+  padding: 0.7rem 0.9rem;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+table.grid thead th {
+  font-size: 0.73rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  background: var(--sunken);
+  padding-top: 0.55rem;
+  padding-bottom: 0.55rem;
+}
+table.grid tbody tr:last-child th, table.grid tbody tr:last-child td { border-bottom: 0; }
+table.grid tbody tr { transition: background-color 0.1s; }
+table.grid tbody tr:hover { background: var(--raise); }
+table.grid tbody th { font-weight: 600; }
+
+/* Tabular figures so a column of amounts lines up by digit and not just by edge. */
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.soft { color: var(--ink-soft); font-size: 0.88rem; }
+.row-name { font-weight: 600; text-decoration: none; }
+.row-name:hover { text-decoration: underline; }
+
+/* Two lines of a client's requirement, then an ellipsis. The full text is on the detail page; a
+ * paragraph of it here would make every row a different height and the list unskimmable. */
+.clip {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  max-width: 32rem;
+}
+
+/* Below this the shell has no spare width, and a column that is merely nice to have costs the
+ * columns that decide what to do next. */
+@media (max-width: 44rem) {
+  .narrow-hide { display: none; }
+}
+
+/* ------------------------------------------------------------------- toolbar */
+
+/* The filter row, on its own surface. It is a control strip and not part of the list, and the border
+ * is what says so — without it the search box floats between the heading and the first row. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-1);
+  padding: 0.7rem 0.75rem;
+  margin-bottom: 1rem;
+}
+/* The search box takes the slack; the selects stay their content's width. */
+.toolbar input[type="search"] { flex: 1 1 14rem; min-width: 9rem; width: auto; }
+.toolbar select { flex: 0 1 auto; width: auto; }
+.toolbar button, .toolbar .button-link { flex: 0 0 auto; }
+/* Pushed to the far end, away from Search: it goes to a different page and it is the one control
+ * here that writes anything. */
+.toolbar .button-link { margin-left: auto; }
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+  margin-bottom: 1.5rem;
+}
+.pager-links { display: flex; gap: 0.5rem; }
+.pager-links a {
+  text-decoration: none;
+  font-weight: 600;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  padding: 0.3rem 0.7rem;
+  box-shadow: var(--shadow-1);
+}
+.pager-links a:hover { background: var(--raise); }
+
+/* ------------------------------------------------------- detail pages, facts */
+
+/* A description list, two columns on anything but a phone. `<dl>` rather than a table because these
+ * are labelled values and not rows of the same kind of thing. */
+.pairs { display: grid; grid-template-columns: max-content 1fr; gap: 0.5rem 1.25rem; margin: 0; }
+.pairs dt { color: var(--ink-soft); font-size: 0.88rem; }
+.pairs dd { margin: 0; }
+.pairs dt + dd { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 30rem) {
+  .pairs { grid-template-columns: 1fr; gap: 0 0; }
+  .pairs dd { margin-bottom: 0.6rem; }
+}
+
+.facts { list-style: none; margin: 0; padding: 0; }
+.facts li { display: flex; flex-wrap: wrap; gap: 0.2rem 0.6rem; align-items: baseline; padding: 0.45rem 0; }
+.facts li + li { border-top: 1px solid var(--line); }
+.fact-n { font-weight: 680; font-variant-numeric: tabular-nums; font-size: 1.05rem; }
+
+/* --------------------------------------------------------- questions, errors */
+
+.qa { padding: 0.9rem 1.1rem; }
+.qa .meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.5rem;
+  align-items: baseline;
+  color: var(--ink-soft);
+  font-size: 0.86rem;
+  margin-bottom: 0.45rem;
+}
+/* Indented and ruled, so the firm's reply is visibly a reply and not a second question. */
+.answer {
+  margin-top: 0.85rem;
+  padding-left: 0.9rem;
+  border-left: 3px solid var(--accent);
+}
+.unanswered { color: var(--warn); font-size: 0.9rem; margin: 0.7rem 0 0; }
+
+.qa details { margin-top: 0.5rem; }
+.qa summary { cursor: pointer; color: var(--link); font-size: 0.9rem; }
+.qa details[open] summary { margin-bottom: 0.4rem; }
+
+/* -------------------------------------------------------- forms, row actions */
+
+.req { color: var(--bad); }
+
+/* A checkbox and its words, on one line and clickable together — the default `label` in this sheet
+ * is a block above its input, which is right for a text field and wrong for a tick box. */
+.check {
+  display: flex;
+  gap: 0.55rem;
+  align-items: flex-start;
+  font-weight: 400;
+  font-size: 0.9rem;
+  margin: 0.6rem 0 0;
+  cursor: pointer;
+}
+.check input[type="checkbox"] {
+  margin: 0.25rem 0 0;
+  flex: 0 0 auto;
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--accent);
+}
+
+/* One form per operation, ruled apart: these buttons do different and irreversible things, and a
+ * row of them shoulder to shoulder is how the wrong one gets pressed. */
+.op + .op { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 1rem; }
+.op .actions { margin-top: 0.6rem; }
+
+.op.danger { border-top: 1px solid var(--bad-line); margin-top: 1.1rem; padding-top: 1rem; }
+button.danger { border-color: var(--bad-line); color: var(--bad); background: var(--bad-bg); }
+button.danger:hover:not(:disabled) { background: var(--bad); border-color: var(--bad); color: #fff; }
+
+/* ------------------------------------------------------------ motion, print */
+
+/* Every transition above is a nicety. Somebody who has asked their system for less motion has
+ * usually asked for a reason. */
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+  .tile:hover { transform: none; }
+  button:active:not(:disabled) { transform: none; }
+}
+
+/*
+ * Printing happens: a compliance list goes into a file, an invoice summary goes to a partner who
+ * wants it on paper. What prints is the work — the navigation, the filter controls and the buttons
+ * are not information, and a border that is a hairline on screen is a smudge in ink.
+ */
+@media print {
+  html, body { background: #fff; color: #000; }
+  .app { display: block; }
+  /* The controls go, the form does not. On a detail page the "Details" section *is* an edit form, so
+   * hiding forms wholesale would print a client's page with the client's details missing. */
+  .side, .toolbar, .pager-links, .actions, .op { display: none !important; }
+  .shell { max-width: none; padding: 0; }
+  .card, .table-wrap, .tile, .empty {
+    box-shadow: none;
+    border-color: #999;
+    break-inside: avoid;
+  }
+  a { color: #000; text-decoration: none; }
+  table.grid thead th { background: #eee; }
+}

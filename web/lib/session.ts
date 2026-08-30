@@ -26,7 +26,7 @@
 import { cache } from 'react';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { apiFetch, type ApiResult } from './api';
+import { apiFetch, type ApiResult, type Method } from './api';
 import type { Envelope, SessionUser } from './types';
 
 /**
@@ -84,7 +84,7 @@ export async function sessionCookie(): Promise<string | undefined> {
  */
 export async function callAsUser<T>(
   path: string,
-  init: { method?: 'GET' | 'POST'; body?: unknown } = {},
+  init: { method?: Method; body?: unknown } = {},
 ): Promise<ApiResult<T>> {
   return apiFetch<T>(path, { ...init, cookie: await sessionCookie() });
 }

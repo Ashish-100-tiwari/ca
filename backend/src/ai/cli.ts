@@ -151,9 +151,11 @@ async function main(): Promise<number> {
         const pending = await runTx((tx) => listPendingDrafts(tx, tenant.id, args.limit ?? 100));
         console.log('  %d row(s) mid-pipeline', pending.length);
         for (const row of pending) {
+          // padEnd for the same reason as elsewhere: util.format has no printf widths.
           console.log(
-            '    %-20s %-10s %s -> %s',
-            row.kind ?? '(no kind)', row.draftStatus, row.status, row.contact,
+            '    %s %s %s -> %s',
+            (row.kind ?? '(no kind)').padEnd(20), (row.draftStatus ?? '(none)').padEnd(10),
+            row.status, row.contact,
           );
         }
         continue;

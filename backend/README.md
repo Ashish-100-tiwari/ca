@@ -1,6 +1,6 @@
 # CA Firm Automation — backend (Phases 1–5)
 
-Phases 1, 2, 3 and 4 of `../BACKEND_MIGRATION_PLAN.md`, and the first slice of Phase 5.
+Phases 1 to 5 of `../BACKEND_MIGRATION_PLAN.md`.
 
 **Phase 1** is the foundation: Postgres instead of Google Sheets, tenancy enforced by the
 database, a credential vault, an importer that lifts a Phase 0 firm's spreadsheet across
@@ -21,17 +21,18 @@ critical path. Drafting is now a *separate pass* that improves the wording of me
 already queued and could already send, so a model that is slow, rate-limited, down or absent costs
 a firm nothing but nicer words. See *The AI drafting service* below.
 
-**Phase 5** is the product surface, and its first slice is here: people can log in, and the
-approval queue is a screen instead of a `curl`. That means `users` and `sessions` tables, password
-hashing and sessions in `src/auth/`, a third API scope (`/app/*`) that answers to a session cookie
-and nothing else, and a Next.js dashboard in `../web`. See *The dashboard* below.
+**Phase 5** is the product surface: people can log in, the approval queue is a screen instead of a
+`curl`, and the seven lists a firm kept as seven tabs of a Google Sheet are seven screens — five of
+them editable, two read-only for reasons the schema decides rather than the design. That means `users`
+and `sessions` tables, password hashing and sessions in `src/auth/`, a third API scope (`/app/*`) that
+answers to a session cookie and nothing else, and a Next.js dashboard in `../web`. See *The dashboard*
+below.
 
 There is no n8n from here on. The Phase 0 workflow keeps running for the pilot firms until
 these phases replace it; nothing in this directory depends on it.
 
 **Not here yet, on purpose:** password reset and staff invitations, both of which need the platform
-to send mail from its own address rather than a firm's; and the rest of Phase 5's screens — clients,
-the compliance calendar, invoices, the error log.
+to send mail from its own address rather than a firm's.
 
 ---
 
@@ -792,9 +793,11 @@ are already getting.
 
 ## The dashboard
 
-Phase 5's first slice, and the one it had to be: until now the only way to release an AI-written
+The approval queue came first, and it had to: until it existed the only way to release an AI-written
 reply was a `POST` with the internal token, which means the drafting service built in Phase 4 was
-finished and unusable by the people it was for.
+finished and unusable by the people it was for. The seven data screens followed, and they are what
+finally makes the Google Sheet closable — a firm that can read the automation's output but not add a
+client keeps the spreadsheet open beside it, and then the spreadsheet is still the real record.
 
 The screens are in `../web` (Next.js, four dependencies, its own README). What is here is the half
 that decides things.
@@ -856,6 +859,57 @@ A rejected draft is `status = 'skipped'` with the reason in `error`. The row sta
 later why a client never got an answer should be able to read the answer that was proposed and
 declined.
 
+### The seven records
+
+`/app/*` also answers the dashboard's data screens: the seven lists a firm kept as seven tabs of one
+Google Sheet. `src/api/routes/appTables.ts`, and the shape of it is worth stating because it is not
+the obvious one.
+
+**It does not reuse `registerCrud`.** The infrastructure routes under `/v1/*` are a generic CRUD
+generator, and reusing it here was tried and dropped for two reasons: the dashboard's reads are joins
+(a document row is useless without the client's name, and a client row wants three counts of
+outstanding work), and its writes must be *narrower* than the table. `documents.attempts`,
+`invoices.reminder_count`, `messages.draft_status` and every `last_*_at` belong to the scheduler; a
+person editing them by hand would be editing the record of what the automation did. So each entity
+declares two zod schemas, `create` and `update`, listing exactly the columns a person may set.
+
+**What it does reuse is `src/domain/transitions.ts`.** Four operations both move a row's state and
+queue an email — request a document, record a payment, open a lead, and the approval path — and those
+live in one module with two callers, the Phase 4 route and this one, for the same reason
+`domain/approval.ts` does: the interesting part is the idempotency, and a second copy is a second
+place for it to drift.
+
+Status is not a PATCH-able field where a paired CHECK constraint governs it.
+`(status = 'received') = (received_at IS NOT NULL)` — and the same pair for `filed_at` and `paid_at` —
+means the status and its timestamp have to move in one statement, so each has a route of its own:
+`POST /app/documents/:id/received`, `.../filed`, `.../paid`. A PATCH offering `status: 'paid'` would
+be an endpoint whose only possible answer is 422.
+
+Two of the seven are read-only, and neither is a missing feature:
+
+* **Client questions** (`GET /app/queries`). The sheet had `query_text` and `ai_response` on one row,
+  which asserted that every question has exactly one answer and that the answer exists when the
+  question is logged. Here the question is an inbound `messages` row and the answer is an outbound one
+  in the same thread, so a question nobody has answered yet reads *as* unanswered — the state a firm
+  most needs to see and the one a single row could not hold.
+* **The error log** (`GET /app/errors`). Migration 0002 grants `ca_app` `SELECT, INSERT` on `errors`
+  and nothing more. A log a firm can edit is not a log, and rather than offering a button that would
+  earn a 42501 there is no button. Platform-level failures are written with `tenant_id IS NULL`, which
+  the policy `tenant_id = app_current_tenant()` never matches — so our own infrastructure's errors are
+  invisible to a firm by the same mechanism that hides one firm's clients from another.
+
+Two rules are enforced here rather than in the dashboard, because a hidden button is a hint and a hint
+is not what makes a rule hold. **Delete is partner-only** (`refusedForRole`). And **a client with
+filings, documents or invoices against it cannot be deleted at all**: those three foreign keys are
+`ON DELETE CASCADE`, which is right for removing a whole tenant and wrong for one click on a screen, so
+the rows are counted first and the refusal names them. `status = 'inactive'` is the operation that
+means "we no longer act for them" — it stops every scheduled pass and keeps the record readable.
+
+`GET /app/summary` is the overview: one round trip for every count that means "there is work here".
+Every date comparison in it goes through `todayInTimezone`, the same helper the scheduler uses, so a
+filing is overdue when it is overdue *for the firm* rather than for whichever timezone the server is
+in.
+
 ### Creating the first login
 
 There is no sign-up. The operator creates a firm's first user, because a firm's *first* partner
@@ -891,9 +945,12 @@ do not have:
     client's name belongs. It now parses the ref and resolves a document, invoice or compliance item
     through its own `client_id`.
 
-**That file has not been run against a real database yet** — this machine has no Postgres, so
-`npm run test:db` and `npm run check:drift` are both unverified here, as are migrations 0006–0008.
-The two fixes above were derived by reading the constraints, not by watching a test go green.
+Both now run here against an embedded Postgres 15 (`@embedded-postgres/linux-x64`, data directory
+under `/tmp`): `npm run test:db` is 187/187 and `npm run check:drift` reports no drift, so migrations
+0001–0008 and `schema.ts` agree. Running them found a third bug, in the test rather than the product:
+the idle-expiry case moved `expires_at` into the past and left `created_at` alone, which is a row
+`sessions_check` (`expires_at > created_at`) refuses — so the assertion never reached the code it was
+about. It now ages both, which is what an idle session actually looks like.
 
 ---
 

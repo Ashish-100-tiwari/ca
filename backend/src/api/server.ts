@@ -17,6 +17,7 @@ import { LoginThrottle } from '../auth/throttle.ts';
 import { mapPgError } from './pgErrors.ts';
 import { registerAdminRoutes } from './routes/admin.ts';
 import { registerAppRoutes, registerAppSessionRoutes } from './routes/app.ts';
+import { registerAppTableRoutes } from './routes/appTables.ts';
 import { registerEntityRoutes } from './routes/entities.ts';
 import { registerJobRunRoutes } from './routes/jobRuns.ts';
 import { registerTenantRoutes } from './routes/tenant.ts';
@@ -97,6 +98,7 @@ export function buildServer(config: ApiConfig, masterKey: Buffer): FastifyInstan
   app.register(async (scope) => {
     scope.addHook('onRequest', requireSession);
     registerAppSessionRoutes(scope);
+    registerAppTableRoutes(scope);
   });
 
   return app;

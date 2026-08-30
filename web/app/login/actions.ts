@@ -59,7 +59,7 @@ export async function signIn(_prev: LoginState, form: FormData): Promise<LoginSt
 
   await setSessionCookie(res.data.cookie.value, res.data.cookie.expiresAt);
   // Outside any try: redirect() signals by throwing.
-  redirect('/approvals');
+  redirect('/overview');
 }
 
 const capitalise = (s: string): string => (s ? s[0]!.toUpperCase() + s.slice(1) : s);

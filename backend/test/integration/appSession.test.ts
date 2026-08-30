@@ -429,8 +429,15 @@ describe('the dashboard scope', { skip: dbSkip }, () => {
       const cookie = await cookieFor(email, STAFF_PASSWORD);
       const tokenHalf = cookie.slice(cookie.indexOf('.') + 1);
 
+      // Both timestamps, and that is not incidental: `sessions_check` is `expires_at > created_at`,
+      // so pushing only the deadline into the past writes a row that could never have existed and
+      // the constraint refuses it. An idle session is one created a while ago whose twelve hours
+      // have since run out — which is what this sets.
       await withTenant(tenantA, (tx: Tx) => tx.update(sessions)
-        .set({ expiresAt: new Date(Date.now() - 1000) })
+        .set({
+          createdAt: new Date(Date.now() - 13 * 60 * 60 * 1000),
+          expiresAt: new Date(Date.now() - 1000),
+        })
         .where(eq(sessions.tokenHash, hashToken(tokenHalf))));
 
       const res = await asUser(cookie, '/app/session');
